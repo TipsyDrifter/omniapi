@@ -21,7 +21,10 @@ from omniapi_mcp.tools.text import TextTool
 
 def _settings(enabled: bool = True):
     p = NS(enabled=enabled, api_key="k" if enabled else "", organization=None, base_url=None, timeout=30, max_retries=0)
-    return NS(providers=NS(openai=p, deepseek=p, anthropic=p, gemini=p, openrouter=p))
+    return NS(providers=NS(
+        openai=p, deepseek=p, xai=p, minimax=p, moonshot=p, zai=p, qwen=p, mistral=p,
+        anthropic=p, gemini=p, openrouter=p,
+    ))
 
 
 @pytest.fixture

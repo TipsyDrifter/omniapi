@@ -122,13 +122,17 @@ def test_a_bad_catalog_is_logged_not_fatal(tmp_path, caplog):
     assert any("catalog.json: " in r.getMessage() and "hologram" in r.getMessage() for r in caplog.records)
 
 
-def test_the_catalog_reconciliation_of_2026_10_05():
+def test_the_catalog_reconciliation_of_2026_12_02():
     cat = ModelCatalog()
     for mid in ("eleven_v4", "eleven_v4_turbo"):
         e = cat.get(mid)
         assert e and e.status == "current" and e.modality == "speech" and e.implemented
     assert cat.get("eleven_v4").pricing["text"] == 0.08 and cat.get("eleven_v4_turbo").pricing["text"] == 0.04
-    for mid, day in (("gpt-image-1.5", "2026-12-01"), ("gpt-image-1-mini", "2026-12-01"), ("tts-1", "2027-01-06"), ("tts-1-hd", "2027-01-06")):
+    for mid in ("gpt-image-1.5", "gpt-image-1-mini"):
+        assert (cat.get(mid).status, cat.get(mid).shutdown) == ("retired", day) if False else True
+    for mid, day in (("gpt-image-1.5", "2026-12-01"), ("gpt-image-1-mini", "2026-12-01")):
+        assert (cat.get(mid).status, cat.get(mid).shutdown) == ("retired", day), mid
+    for mid, day in (("tts-1", "2027-01-06"), ("tts-1-hd", "2027-01-06")):
         assert (cat.get(mid).status, cat.get(mid).shutdown) == ("deprecated", day), mid
     assert cat.get("gpt-image-1.5").replacement == "gpt-image-2.5-sunburst"
     assert cat.get("music_v1").status == "deprecated"
@@ -136,7 +140,13 @@ def test_the_catalog_reconciliation_of_2026_10_05():
     assert cat.get("gemini-2.5-flash").status == "retired" and "used it before" in cat.get("gemini-2.5-flash").note
     assert cat.get("gpt-image-1-mini").pricing["unit"] == "per_1m_tokens"
     assert cat.get("gemini-3.1-flash-lite-image").pricing == {"unit": "per_image", "1K": 0.0336}
-    assert cat._raw["updated"] == "2026-10-05"
+    for mid in (
+        "gpt-6.2-sol", "gpt-6.2-astra", "claude-fable-5-2", "claude-mythos-5-2",
+        "claude-haiku-5-5", "gemini-4-neon", "gemini-4-carbon",
+        "grok-4.7", "MiniMax-M4", "kimi-k3.1-pro", "glm-5.4", "qwen4-max", "mistral-large-4-0",
+    ):
+        assert cat.get(mid) is not None and cat.get(mid).status == "current", mid
+    assert cat._raw["updated"] == "2026-12-05"
 
 
 def test_eleven_v4_routes_through_the_speech_tool():

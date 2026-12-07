@@ -25,7 +25,7 @@ export function TranscriptForm({ opts, optsError, busy, error, onSend }: FormPro
     const u = await up.run(f);
     if (!u) return;
     if (u.kind !== "audio") {
-      up.setErr("這是圖，不是音檔。");
+      up.setErr("這份檔案是圖片，請改放音訊檔。");
       return;
     }
     set({ source: { ref: { upload_id: u.id }, name: u.filename, url: api.uploadFileUrl(u.id), from: "upload", bytes: u.bytes, mime: u.mime, duration: null } });

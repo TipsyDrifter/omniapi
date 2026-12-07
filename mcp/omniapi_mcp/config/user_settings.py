@@ -53,9 +53,27 @@ PROVIDERS: dict[str, str] = {
     "anthropic": "anthropic",
     "gemini": "google",
     "deepseek": "deepseek",
+    "xai": "xai",
+    "minimax": "minimax",
+    "moonshot": "moonshot",
+    "zai": "zai",
+    "qwen": "qwen",
+    "mistral": "mistral",
     "openrouter": "openrouter",
     "elevenlabs": "elevenlabs",
     "kie": "kie",
+}
+
+#: OpenAI-compatible direct slots -> default base_url for free /models key tests
+_OPENAI_COMPAT_DEFAULT_BASES: dict[str, str] = {
+    "openai": "https://api.openai.com/v1",
+    "deepseek": "https://api.deepseek.com",
+    "xai": "https://api.x.ai/v1",
+    "minimax": "https://api.minimax.io/v1",
+    "moonshot": "https://api.moonshot.ai/v1",
+    "zai": "https://api.z.ai/api/paas/v4",
+    "qwen": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+    "mistral": "https://api.mistral.ai/v1",
 }
 #: catalog provider -> settings slot ("google" -> "gemini")
 SLOT_OF: dict[str, str] = {v: k for k, v in PROVIDERS.items()}
@@ -223,13 +241,36 @@ def _clean_key(value: Any, where: str) -> str:
     return v
 
 
+def _clean_pass_code(value: Any, where: str) -> str:
+    if not isinstance(value, str):
+        raise SettingsError(f"{where}: expected a string")
+    v = value.strip()
+    if v == "":
+        return ""
+    from .pass_channel import code_problem
+
+    problem = code_problem(v)
+    if problem:
+        raise SettingsError(f"{where}: {problem}")
+    return v
+
+
+def _clean_pass_url(value: Any, where: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise SettingsError(f"{where}: expected a URL starting with http:// or https://")
+    v = value.strip().rstrip("/")
+    if not v.startswith(("http://", "https://")) or any(ch.isspace() for ch in v) or len(v) > 500:
+        raise SettingsError(f"{where}: expected a valid http(s) URL")
+    return v
+
+
 def normalize_overlay(raw: dict[str, Any], *, strict: bool = False) -> dict[str, Any]:
     """Keep the known, well-formed parts of a settings.json object.
 
     ``strict`` raises :class:`SettingsError` on anything unknown (a PATCH);
     otherwise bad parts are dropped with a warning (a hand-edited file must not
     stop the service from starting)."""
-    out: dict[str, Any] = {"providers": {}, "tiers": {}, "defaults": {}, **{name: {} for name in VALUE_SECTIONS}}
+    out: dict[str, Any] = {"providers": {}, "tiers": {}, "defaults": {}, "pass": {}, **{name: {} for name in VALUE_SECTIONS}}
 
     def bad(msg: str) -> None:
         if strict:
@@ -237,7 +278,7 @@ def normalize_overlay(raw: dict[str, Any], *, strict: bool = False) -> dict[str,
         logger.warning("settings.json: ignoring %s", msg)
 
     for k in raw:
-        if k not in ("version", "providers", "tiers", "defaults", *VALUE_SECTIONS):
+        if k not in ("version", "providers", "tiers", "defaults", "pass", *VALUE_SECTIONS):
             bad(f"unknown section '{k}'")
     provs = raw.get("providers") or {}
     if not isinstance(provs, dict):
@@ -306,6 +347,24 @@ def normalize_overlay(raw: dict[str, Any], *, strict: bool = False) -> dict[str,
                 out[section][field] = _clean_value(section, field, value)
             except SettingsError as e:
                 bad(str(e))
+    pass_raw = raw.get("pass") or {}
+    if not isinstance(pass_raw, dict):
+        bad("pass: expected an object")
+        pass_raw = {}
+    for field, v in pass_raw.items():
+        try:
+            if field == "code":
+                out["pass"]["code"] = _clean_pass_code(v, "pass.code")
+            elif field == "base_url":
+                out["pass"]["base_url"] = _clean_pass_url(v, "pass.base_url")
+            elif field == "enabled":
+                if not isinstance(v, bool):
+                    raise SettingsError("pass.enabled: expected true or false")
+                out["pass"]["enabled"] = v
+            else:
+                raise SettingsError(f"pass.{field}: unknown field")
+        except SettingsError as e:
+            bad(str(e))
     return {k: v for k, v in out.items() if v}
 
 
@@ -349,6 +408,19 @@ def overlay_kwargs(overlay: dict[str, Any], env_only: Settings) -> dict[str, Any
     for section in VALUE_SECTIONS:
         if overlay.get(section):
             kw[section] = dict(overlay[section])
+    if overlay.get("pass"):
+        p_ov = dict(overlay["pass"])
+        p_kw: dict[str, Any] = {}
+        if "code" in p_ov:
+            p_kw["code"] = p_ov["code"]
+            if p_ov["code"] and "enabled" not in p_ov:
+                p_kw["enabled"] = True
+        if "base_url" in p_ov:
+            p_kw["base_url"] = p_ov["base_url"]
+        if "enabled" in p_ov:
+            p_kw["enabled"] = p_ov["enabled"]
+        if p_kw:
+            kw["omni_pass"] = p_kw
     return kw
 
 
@@ -399,7 +471,7 @@ def apply_patch(overlay: dict[str, Any], patch: Any) -> tuple[dict[str, Any], li
     settings.json (the environment / built-in value shows through again)."""
     if not isinstance(patch, dict):
         raise SettingsError("expected a JSON object")
-    unknown = set(patch) - {"providers", "tiers", "defaults", *VALUE_SECTIONS}
+    unknown = set(patch) - {"providers", "tiers", "defaults", "pass", *VALUE_SECTIONS}
     if unknown:
         raise SettingsError(f"unknown fields: {sorted(unknown)}")
     new = json.loads(json.dumps(normalize_overlay(overlay)))
@@ -473,6 +545,35 @@ def apply_patch(overlay: dict[str, Any], patch: Any) -> tuple[dict[str, Any], li
             if cur.get(k) != v:
                 cur[k] = v
                 changed.append(f"{section}.{k}")
+    if "pass" in patch:
+        p_body = patch.get("pass")
+        cur_p = new.setdefault("pass", {})
+        if p_body is None:
+            if cur_p:
+                changed += [f"pass.{f}" for f in cur_p]
+            new.pop("pass", None)
+        elif not isinstance(p_body, dict):
+            raise SettingsError("pass: expected an object")
+        else:
+            for field, v in p_body.items():
+                if field not in ("code", "base_url", "enabled"):
+                    raise SettingsError(f"pass.{field}: unknown field (code, base_url, enabled)")
+                if v is None:
+                    if field in cur_p:
+                        cur_p.pop(field)
+                        changed.append(f"pass.{field}")
+                    continue
+                if field == "code":
+                    v = _clean_pass_code(v, "pass.code")
+                elif field == "base_url":
+                    v = _clean_pass_url(v, "pass.base_url")
+                elif not isinstance(v, bool):
+                    raise SettingsError("pass.enabled: expected true or false")
+                if cur_p.get(field) != v:
+                    cur_p[field] = v
+                    changed.append(f"pass.{field}")
+            if not cur_p:
+                new.pop("pass", None)
     return normalize_overlay(new, strict=True), changed
 
 
@@ -628,10 +729,13 @@ def describe(effective: Settings, env_only: Settings, overlay: dict[str, Any]) -
             for field in fields
         }
     env = env_file()
+    from .pass_channel import describe_pass
+
     return {
         "path": str(settings_path()),
         "env_file": str(env) if env else None,
         "providers": providers,
+        "pass": describe_pass(effective, env_only, overlay),
         "tiers": tiers,
         "defaults": defaults,
         **values,
@@ -712,8 +816,8 @@ async def test_key(slot: str, key: str, settings: Settings, *, timeout: float = 
         return result
 
     try:
-        if slot in ("openai", "deepseek"):
-            default_base = {"openai": "https://api.openai.com/v1", "deepseek": "https://api.deepseek.com"}[slot]
+        if slot in _OPENAI_COMPAT_DEFAULT_BASES:
+            default_base = _OPENAI_COMPAT_DEFAULT_BASES[slot]
             models = await fetch_openai_compatible(base or default_base, key, timeout=timeout)
             return done({**out, "ok": True, "models": len(models), "message": f"{len(models)} models listed"})
         if slot == "openrouter":

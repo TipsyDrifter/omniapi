@@ -4,18 +4,20 @@ import type { DefaultKind, DesktopUpdate, ModelEntry, ModelsResponse, SettingsPa
 import { loadOptions } from "@/store/make";
 import { SLOTS } from "@/api/types";
 import { GetKeyHint, KeyInput, KeyMetaLine, TestBox, type KeyInputHandle, type KeyMeta, type TestState } from "@/components/settings/KeyParts";
+import McpHub from "@/components/settings/McpHub";
 import { ModelChooser, ModelLine } from "@/components/settings/ModelBits";
+import PassPanel from "@/components/settings/PassPanel";
 import ToolsList from "@/components/settings/ToolsList";
 import { allModels, callable, daysLeft, DEF_LABEL, defLabel, hhmm, indexById, isSunset, knownModalities, MOD, reasonText, resolveTier, slotOf, slotUsable, TIER_NAMES, usableOf, type Modality } from "@/lib/catalog";
 import { GEN_KINDS, GEN_KIND_INFO } from "@/lib/modalities";
 import { useTouch } from "@/lib/rwd";
 import { useSendKey } from "@/lib/sendKey";
-import { THEMES, useTheme } from "@/themes";
+import { CHAT_WIDTHS, MODES, STYLES, useAppearance } from "@/themes";
 import { useBoard } from "@/store/board";
 import {
-  connectClaude,
   loadAutostart,
   loadClaude,
+  loadMcpClients,
   loadModels,
   loadTools,
   logLocal,
@@ -42,16 +44,20 @@ const SECS: [string, string][] = [
   ["s-look", "外觀與操作"],
   ["s-svc", "服務資訊"],
 ];
-const TIER_NOTE: Record<string, string> = { cheap: "便宜、快。聊天與派工的內建預設", standard: "一般工作", strong: "難的、要想很久的" };
+const TIER_NOTE: Record<string, string> = {
+  cheap: "輕快省費 · 日常對話與例行委託預設",
+  standard: "均衡主力 · 多數開發與寫作任務",
+  strong: "深度推演 · 複雜架構與長程思考",
+};
 /** 預設模型的每一列：用哪個模態的模型、能不能選等級別名、一句說明（每一種 DefaultKind 都要有，少了編譯不過） */
 const DEF_ROWS: Record<DefaultKind, [Modality, boolean, string]> = {
-  chat: ["text", true, "新聊天一開始用的"],
-  dispatch: ["text", true, "派工沒指定模型時"],
-  image: [GEN_KIND_INFO.image.modality, false, "生成頁、MCP 的生圖"],
-  speech: [GEN_KIND_INFO.speech.modality, false, "文字轉語音"],
-  music: [GEN_KIND_INFO.music.modality, false, "生成頁、MCP 的音樂"],
-  transcript: [GEN_KIND_INFO.transcript.modality, false, "語音轉文字"],
-  video: [GEN_KIND_INFO.video.modality, false, "生成頁、MCP 的影片"],
+  chat: ["text", true, "新對話預設選用"],
+  dispatch: ["text", true, "派工未指定模型時選用"],
+  image: [GEN_KIND_INFO.image.modality, false, "生成頁與 MCP 生圖預設"],
+  speech: [GEN_KIND_INFO.speech.modality, false, "文字轉語音預設"],
+  music: [GEN_KIND_INFO.music.modality, false, "生成頁與 MCP 譜曲預設"],
+  transcript: [GEN_KIND_INFO.transcript.modality, false, "語音轉逐字稿預設"],
+  video: [GEN_KIND_INFO.video.modality, false, "生成頁與 MCP 短片預設"],
 };
 const DEFS: [DefaultKind, string, Modality, boolean, string][] = (["chat", "dispatch", ...GEN_KINDS] as DefaultKind[]).map((k) => [k, DEF_LABEL[k], ...DEF_ROWS[k]]);
 
@@ -78,11 +84,11 @@ export function Segs({ s }: { s: Seg[] | undefined }) {
   );
 }
 function Stamp({ st }: { st: LogEntry["st"] }) {
-  if (st === "ok") return <span className="done-stamp solid">已存・已生效</span>;
-  if (st === "warn") return <span className="done-stamp">已存・有提醒</span>;
-  if (st === "pending") return <span className="done-stamp">已存・生效中…</span>;
-  if (st === "local") return <span className="done-stamp">記在這個瀏覽器</span>;
-  return <span className="done-stamp">沒存成</span>;
+  if (st === "ok") return <span className="done-stamp solid">已儲存生效</span>;
+  if (st === "warn") return <span className="done-stamp">已儲存・附提醒</span>;
+  if (st === "pending") return <span className="done-stamp">已儲存・生效中…</span>;
+  if (st === "local") return <span className="done-stamp">記在此瀏覽器</span>;
+  return <span className="done-stamp">未能儲存</span>;
 }
 const clock = (ms: number) => {
   const d = new Date(ms);
@@ -137,10 +143,14 @@ export default function SettingsPage() {
     void loadModels();
     void loadTools();
     void loadClaude();
+    void loadMcpClients();
     void loadAutostart();
-    // 系統匣那邊可能改了開機啟動：視窗或分頁拿回焦點時重讀
+    // 系統匣或外部設定可能變動：視窗或分頁拿回焦點時重讀
     const back = () => {
-      if (document.visibilityState === "visible") void loadAutostart();
+      if (document.visibilityState === "visible") {
+        void loadAutostart();
+        void loadMcpClients();
+      }
     };
     window.addEventListener("focus", back);
     document.addEventListener("visibilitychange", back);
@@ -233,6 +243,7 @@ export default function SettingsPage() {
                 <small>
                   {id === "s-keys" ? (
                     <>
+                      {settings.pass?.active ? "體驗中 · " : ""}
                       <b>{nOk}</b>／{SLOTS.length} 家能用
                     </>
                   ) : id === "s-tiers" ? (
@@ -248,7 +259,7 @@ export default function SettingsPage() {
                   ) : id === "s-look" ? (
                     "存在瀏覽器"
                   ) : (
-                    "版本、資料夾、外部工具"
+                    "版本、外部工具、MCP 接線"
                   )}
                 </small>
               </a>
@@ -283,7 +294,7 @@ export default function SettingsPage() {
                 ))}
               </ol>
             ) : (
-              <div className="empty">還沒有改過。改了的東西會一筆一筆記在這裡。</div>
+              <div className="empty">尚無變更紀錄。本分頁調整過的項目會逐筆留存於此。</div>
             )}
           </div>
           <div className="sp-file">
@@ -392,7 +403,8 @@ function KeysSection(props: { settings: SettingsView; edit: Slot | null; setEdit
       <p className="sx-lead">
         貼上 key → 按「測試」→ 存起來，<b>不用重啟</b>。key 只存在這台電腦（<span className="code">settings.json</span>，明文，跟 <span className="code">.env</span> 同一個安全等級），畫面上只顯示<b>末四碼</b>。
       </p>
-      <div className="pv-legend">
+      {settings.pass ? <PassPanel pass={settings.pass} onScrollToKeys={() => scrollToId("pv-list-head")} /> : null}
+      <div className="pv-legend" id="pv-list-head">
         <span>供應商</span>
         <span>key</span>
         <span>啟用</span>
@@ -671,7 +683,7 @@ function KeyEditor({ slot, p, onClose }: { slot: Slot; p: SettingsProvider; onCl
     if (ok) {
       inp.current?.clear();
       onClose();
-    } else setErr("沒存成：服務沒回應或拒絕了。key 還在輸入框裡，可以再按一次「存起來」。");
+    } else setErr("未能儲存：本機服務沒有回應或拒絕寫入。金鑰仍留在輸入框內，可再按一次「存起來」。");
   };
   const retype = () => {
     inp.current?.clear();
@@ -735,7 +747,7 @@ function KeyEditor({ slot, p, onClose }: { slot: Slot; p: SettingsProvider; onCl
         </div>
         {err ? (
           <div className="warn" role="alert">
-            <b>沒存成</b>：{err}
+            <b>未能儲存</b>：{err}
           </div>
         ) : null}
         <div className="kin-where">
@@ -981,7 +993,7 @@ function DefsSection(p: PickProps) {
             {k === "video" ? (
               <div className="tr-warn">
                 <div className="warn">
-                  影片按秒計費、一支幾毛到幾塊美金。這裡選的模型也是 <b>Claude Code 叫 generate_video 沒指定模型時</b>用的；MCP 送出前沒有確認單，只靠這裡的預設與下面的單支上限。
+                  影片按秒計費、一支幾毛到幾塊美金。這裡選的模型也是<b>外部 Agent 透過 MCP 呼叫 generate_video 沒指定模型時</b>用的；MCP 送出前沒有確認單，靠這裡的預設與下方的單支上限把關。
                 </div>
               </div>
             ) : null}
@@ -1024,12 +1036,12 @@ function VideoSettings({ v }: { v: NonNullable<SettingsView["video"]> }) {
     <div className="vd-set" id="s-video">
       <div className="sx-sub">
         <b>影片</b>
-        <small>Claude Code（MCP）送影片的上限、我們這邊等多久、不等了之後要不要繼續收</small>
+        <small>外部 Agent（MCP）送出影片的單支上限、本機最長等待時間、不等了之後是否背景續收</small>
       </div>
       <div className="tr" id="tr-v-mcp">
         <div className="tr-lab">
           <b className="zh">MCP 單支上限</b>
-          <small>Claude Code 叫 generate_video 時，預估超過就不送</small>
+          <small>透過 MCP 呼叫 generate_video 時，預估超過就不送</small>
         </div>
         <div className="tr-model">
           {unlimited ? (
@@ -1049,8 +1061,8 @@ function VideoSettings({ v }: { v: NonNullable<SettingsView["video"]> }) {
           )}
           <div className="x-dim">
             {unlimited
-              ? "不限：MCP 送影片不看金額（按 token 計價、算不出金額的也照送）。"
-              : "超過就不送出，回一句預估與上限；算不出金額的（按 token 計價）要 Claude Code 自己帶上限才送。生成頁有確認單，不受這個上限影響。"}
+              ? "不限：MCP 送影片不檢查金額上限（按 token 計價、事前算不出金額的也照送）。"
+              : "超過就不送出，回傳預估金額與上限；事前算不出金額的（按 token 計價）需由使用者同意後帶上 max_cost_usd 才放行。網頁生成頁每支都有確認單，不受這個上限影響。"}
           </div>
         </div>
         <div className="tr-src">
@@ -1174,7 +1186,7 @@ function MusicSettingsBlock({ m }: { m: SettingsView["music"] }) {
 
 /* ================= 04 外觀與操作（存在這個瀏覽器） ================= */
 function LookSection() {
-  const [theme, setTheme] = useTheme();
+  const { style, mode, scheme, chatWidth, setStyle, setMode, setChatWidth } = useAppearance();
   const [sendKey, setSendKey] = useSendKey();
   const touch = useTouch();
   return (
@@ -1186,33 +1198,87 @@ function LookSection() {
         <span className="aside">存在這個瀏覽器，不經過服務</span>
       </div>
       <div className="lk">
-        <div className="lk-item">
+        <div className="lk-item lk-look">
           <div className="h">
-            <b>主題</b>
-            <small>頂欄右上也能切</small>
+            <b>明暗模式</b>
+            <small>目前為{scheme === "dark" ? "夜間深色" : "白晝淺色"}</small>
           </div>
-          <div className="thm">
-            {THEMES.map((t) => (
+          <div className="look-modes" role="group" aria-label="明暗模式">
+            {MODES.map((m) => (
               <button
-                key={t.id}
+                key={m.id}
                 type="button"
-                aria-pressed={theme === t.id}
+                aria-pressed={mode === m.id}
                 onClick={() => {
-                  if (theme === t.id) return;
-                  setTheme(t.id);
-                  logLocal([`主題 → ${t.short}`]);
+                  if (mode === m.id) return;
+                  setMode(m.id);
+                  logLocal([`明暗模式 → ${m.label}`]);
                 }}
               >
-                <span className="sw3" data-theme={t.id} />
-                <span>
-                  <b>
-                    {t.short} {t.name}
-                  </b>
-                  <small>{t.id === "d3" ? "雙色疊印、網點、墨框" : "明朝體、紙色、朱色點綴"}</small>
-                </span>
+                {m.label}
+                <small>{m.note}</small>
               </button>
             ))}
           </div>
+          <div className="h" style={{ marginTop: 12 }}>
+            <b>視覺風格</b>
+            <small>每套風格含對應的淺色與深色色調，並轉換字體與版面結構</small>
+          </div>
+          <div className="style-cards" role="group" aria-label="視覺風格">
+            {STYLES.map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                className="scard"
+                aria-pressed={style === s.id}
+                onClick={() => {
+                  if (style === s.id) return;
+                  setStyle(s.id);
+                  logLocal([`視覺風格 → ${s.name}`]);
+                }}
+              >
+                <span className="scard-preview" aria-hidden="true">
+                  <span className="scard-half" style={{ background: s.preview.lightBg, color: s.preview.lightFg }}>
+                    <span>{s.lightName}</span>
+                    <i className={`scard-dot${s.id === "kyo" ? " round" : ""}`} style={{ background: s.preview.lightAcc }} />
+                  </span>
+                  <span className="scard-half" style={{ background: s.preview.darkBg, color: s.preview.darkFg }}>
+                    <span>{s.darkName}</span>
+                    <i className={`scard-dot${s.id === "kyo" ? " round" : ""}`} style={{ background: s.preview.darkAcc }} />
+                  </span>
+                </span>
+                <span className="scard-head">
+                  <b>{s.name}</b>
+                  <span>{scheme === "dark" ? s.darkName : s.lightName}</span>
+                </span>
+                <p>{s.note}</p>
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="lk-item">
+          <div className="h">
+            <b>聊天內文寬度</b>
+            <small>對談頁閱讀欄寬（左欄清單亦可直接拖曳分隔線自訂）</small>
+          </div>
+          <div className="sseg" role="group" aria-label="聊天內文寬度">
+            {CHAT_WIDTHS.map((w) => (
+              <button
+                key={w.id}
+                type="button"
+                aria-pressed={chatWidth === w.id}
+                onClick={() => {
+                  if (chatWidth === w.id) return;
+                  setChatWidth(w.id);
+                  logLocal([`聊天內文寬度 → ${w.label}`]);
+                }}
+              >
+                {w.label}
+                <small>{w.note}</small>
+              </button>
+            ))}
+          </div>
+          <p>預設為「標準」，若常在聊天中對照長程式碼或寬表格，可切為「寬敞」或「滿版」。</p>
         </div>
         <div className="lk-item">
           <div className="h">
@@ -1254,7 +1320,7 @@ function LookSection() {
       </div>
       <div className="local-note">
         <span className="srcst def">只在這裡</span>
-        <span>桌面視窗與瀏覽器分頁各記一份（兩邊的儲存空間是分開的）。換一台電腦或清掉瀏覽器資料就回到預設：D3、Ctrl+Enter。</span>
+        <span>桌面視窗與瀏覽器分頁各記一份（兩邊的儲存空間是分開的）。換一台電腦或清掉瀏覽器資料就回到預設：孔版印務（跟隨系統）、Ctrl+Enter。</span>
       </div>
     </section>
   );
@@ -1269,7 +1335,7 @@ function SvcSection() {
   const svc = status?.service;
   const copy = async (t: string, what: string) => {
     const ok = await copyText(t);
-    logLocal([ok ? `已複製${what}的路徑` : `複製不了${what}的路徑（瀏覽器不允許），請手動選取`]);
+    logLocal([ok ? `已複製${what}的路徑` : `無法複製${what}的路徑（瀏覽器權限限制），請手動選取`]);
   };
   const miss = tools?.summary.missing ?? 0;
   return (
@@ -1363,7 +1429,7 @@ function SvcSection() {
               {toolsBusy ? "偵測中…" : "重新偵測"}
             </button>
           </div>
-          <ClaudeConnect />
+          <McpHub />
         </div>
       </div>
     </section>
@@ -1443,83 +1509,4 @@ function AutostartRow() {
       </dd>
     </>
   );
-}
-
-/** 「把 Claude Code 接上」：顯示現在的狀態；按了才寫；409 講清楚為什麼沒辦法自動接 */
-function ClaudeConnect() {
-  const c = useSettings((s) => s.claude);
-  const busy = useSettings((s) => s.claudeBusy);
-  const err = useSettings((s) => s.claudeError);
-  if (!c) return null;
-  const btn = (txt: string) => (
-    <button type="button" className="btn solid" onClick={() => void connectClaude()} disabled={busy}>
-      {busy ? "寫入中…" : txt}
-    </button>
-  );
-  let body: ReactNode;
-  if (c.state === "connected")
-    body = (
-      <>
-        <span className="st ok">已接上</span>
-        <p>
-          Claude Code 的 MCP 設定（<span className="code">{c.name}</span>）指向這個服務 <span className="code">{c.expected.url}</span>。在 Claude Code 裡就能叫這裡的生圖、轉錄、聊天與派工。
-        </p>
-      </>
-    );
-  else if (c.state === "missing")
-    body = (
-      <>
-        <span className="st none">還沒接上</span>
-        <p>
-          按下去會在 <span className="code">{c.path}</span> 加一項 <span className="code">{c.name}</span>（指向 <span className="code">{c.expected.url}</span>），檔案的其他內容不動。Claude Code 下次啟動時生效。
-        </p>
-        <div className="acts">{btn("把 Claude Code 接上")}</div>
-      </>
-    );
-  else if (c.state === "other")
-    body = (
-      <>
-        <span className="st off">指向別處</span>
-        <p>
-          <span className="code">{c.name}</span> 現在指向 <span className="code">{c.entry?.url ?? c.entry?.command ?? c.entry?.type ?? "?"}</span>，不是這個服務。改成指向 <span className="code">{c.expected.url}</span>，原本的那一項會先備份。
-        </p>
-        <div className="acts">{btn("改成指向這個服務")}</div>
-      </>
-    );
-  else
-    body = (
-      <>
-        <span className="st off">{c.state === "no_config" ? "沒辦法自動接" : "設定檔讀不懂"}</span>
-        <p>{claudeWhy(c.state, c.path)}</p>
-      </>
-    );
-  return (
-    <div className="cmc" id="claude-mcp">
-      <h5>
-        把 Claude Code 接上<small>MCP</small>
-      </h5>
-      {body}
-      {err ? (
-        <div className="warn" role="alert">
-          <b>沒有接上</b>：{claudeWhy(err.reason, c.path)}
-        </div>
-      ) : null}
-    </div>
-  );
-}
-function claudeWhy(reason: string, path: string): ReactNode {
-  if (reason === "no_config")
-    return (
-      <>
-        找不到 Claude Code 的設定檔 <span className="code">{path}</span>：Claude Code 好像還沒在這台電腦跑過。先開一次 Claude Code 再回來按；為了不弄壞東西，這裡不會自己建這個檔。
-      </>
-    );
-  if (reason === "unreadable")
-    return (
-      <>
-        <span className="code">{path}</span> 不是讀得懂的設定檔（可能被手動改壞了）。為了不弄壞它，這裡不會自動改；修好之後再按一次。
-      </>
-    );
-  if (reason === "write_failed") return <>寫不進去（檔案被別的程式鎖住或沒有權限）。關掉 Claude Code 再試一次。</>;
-  return <>服務回了錯誤（{reason}）。</>;
 }

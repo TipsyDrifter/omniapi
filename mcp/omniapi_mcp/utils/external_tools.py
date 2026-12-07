@@ -40,6 +40,7 @@ TOOLS: dict[str, dict[str, Any]] = {
         "affects": "派工時 agent 不能上網搜尋（搜尋工具要用 npx 啟動）",
         "features": ["dispatch.search"],
         "install": [{"method": "winget", "command": "winget install OpenJS.NodeJS.LTS"}],
+        "install_action": {"kind": "winget", "label": "一鍵安裝 Node.js", "requires_node": False},
         "source": "https://nodejs.org/en/download",
     },
     "ffmpeg": {
@@ -47,10 +48,16 @@ TOOLS: dict[str, dict[str, Any]] = {
         "affects": "Gemini 的語音不能轉成 MP3（會存成 WAV）；影片作品沒有封面圖（作品牆改用影片自己的第一格）",
         "features": ["speech.gemini_mp3", "video.poster"],
         "install": [
-            {"method": "download", "command": None, "note": "FFmpeg 官網列的 Windows 版來源是 gyan.dev 與 BtbN"},
+            {"method": "download", "command": None, "note": "FFmpeg 官網列出的 Windows 編譯版來源為 gyan.dev 與 BtbN"},
             {"method": "winget", "command": "winget install Gyan.FFmpeg",
-             "note": "官網沒有提 winget；這是 Gyan（官網推薦的 Windows 版提供者）的套件，不是 FFmpeg 專案自己維護的"},
+             "note": "Gyan 為 FFmpeg 官網推薦的 Windows 版提供者"},
         ],
+        "install_action": {
+            "kind": "download_portable",
+            "label": "一鍵代裝 ffmpeg",
+            "requires_node": False,
+            "note": "免管理員權限，直接裝入 OmniAPI 工具夾",
+        },
         "source": "https://ffmpeg.org/download.html",
     },
     "claude_code": {
@@ -61,13 +68,15 @@ TOOLS: dict[str, dict[str, Any]] = {
             {"method": "powershell", "command": "irm https://claude.ai/install.ps1 | iex", "note": "官方推薦的原生安裝程式"},
             {"method": "winget", "command": "winget install Anthropic.ClaudeCode", "note": "不會自動更新"},
         ],
+        "install_action": {"kind": "script", "label": "一鍵安裝 Claude Code", "requires_node": False},
         "source": "https://code.claude.com/docs/en/setup",
     },
     "claude_login": {
         "name": "Claude Code 的登入",
         "affects": "沒有 Anthropic 的 key 時，Claude 模型不能用訂閱派工",
         "features": ["dispatch.claude_subscription"],
-        "install": [{"method": "login", "command": "claude", "note": "在終端機執行後照畫面登入（這一步查證報告沒有另外核對）"}],
+        "install": [{"method": "login", "command": "claude", "note": "在終端機執行 claude 後依畫面指示登入帳號"}],
+        "install_action": {"kind": "terminal_login", "label": "開啟終端機登入", "requires_node": False},
         "source": "https://code.claude.com/docs/en/setup",
     },
     "codex": {
@@ -78,6 +87,7 @@ TOOLS: dict[str, dict[str, Any]] = {
             {"method": "powershell", "command": "irm https://chatgpt.com/codex/install.ps1 | iex", "note": "官方 README 列的第一種方式"},
             {"method": "npm", "command": "npm install -g @openai/codex", "note": "要先有 Node.js"},
         ],
+        "install_action": {"kind": "npm", "label": "一鍵安裝 Codex CLI", "requires_node": True},
         "source": "https://github.com/openai/codex",
     },
     "gemini_cli": {
@@ -85,6 +95,7 @@ TOOLS: dict[str, dict[str, Any]] = {
         "affects": "派工時不能選 Gemini CLI（Gemini 模型的派工）",
         "features": ["dispatch.gemini"],
         "install": [{"method": "npm", "command": "npm install -g @google/gemini-cli", "note": "要先有 Node.js"}],
+        "install_action": {"kind": "npm", "label": "一鍵安裝 Gemini CLI", "requires_node": True},
         "source": "https://github.com/google-gemini/gemini-cli",
     },
 }
@@ -178,8 +189,11 @@ def detect(
     found: dict[str, dict[str, Any]] = {}
 
     def item(tid: str, path: Optional[str], *, version: Optional[str] = None, detail: Optional[str] = None,
-             late: Optional[str] = None, **extra: Any) -> None:
+             late: Optional[str] = None, install_action: Optional[dict[str, Any]] = None, **extra: Any) -> None:
         spec = TOOLS[tid]
+        action = dict(spec["install_action"])
+        if install_action:
+            action.update(install_action)
         found[tid] = {
             "id": tid,
             "name": spec["name"],
@@ -191,6 +205,7 @@ def detect(
             "affects": spec["affects"],
             "features": spec["features"],
             "install": spec["install"],
+            "install_action": action,
             "source": spec["source"],
             **({"found_path": late} if late else {}),
             **extra,
@@ -226,16 +241,23 @@ def detect(
 
     # the Claude Code login (subscription runs; harness/registry.py looks at the same file)
     cred = home / ".claude" / ".credentials.json"
+    claude_installed = bool(found["claude_code"]["found"])
+    login_action: dict[str, Any] = {"requires_claude_code": not claude_installed}
+    if not claude_installed:
+        login_action["note"] = "需先安裝 Claude Code"
     item("claude_login", str(cred) if cred.is_file() else None,
-         detail="有登入憑證（沒有檢查是否過期）" if cred.is_file() else "找不到登入憑證（~/.claude/.credentials.json）")
+         detail="有登入憑證（沒有檢查是否過期）" if cred.is_file() else "找不到登入憑證（~/.claude/.credentials.json）",
+         install_action=login_action)
 
     # Codex / Gemini CLI: the same lookup their harnesses use
+    npm_ready = bool(w("npm") or found["node"]["found"])
     for tid, exe in (("codex", "codex"), ("gemini_cli", "gemini")):
         hit = w(exe)
+        act = {} if npm_ready else {"note": "需先安裝 Node.js（npm）"}
         if hit:
-            item(tid, hit)
+            item(tid, hit, install_action=act)
         else:
-            item(tid, None, late=late_hit(exe))
+            item(tid, None, late=late_hit(exe), install_action=act)
 
     tools = [found[t] for t in TOOLS]
     return {

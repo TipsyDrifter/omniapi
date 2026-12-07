@@ -9,7 +9,7 @@ from ..config.settings import Settings
 from ..providers.base import ProviderConfig, ProviderError
 from ..providers.gemini import GeminiProvider
 from ..providers.openai import OpenAIProvider
-from ..providers.openrouter_images import OpenRouterImageProvider
+from ..providers.openrouter_images import OmniPassImageProvider, OpenRouterImageProvider
 from ..providers.registry import ProviderRegistry
 from ..storage.manager import ImageStorageManager
 from ..types.enums import (
@@ -48,6 +48,7 @@ class ImageGenerationTool:
         self.cache_manager = cache_manager
         self.provider_registry = ProviderRegistry()
         self.openai_client = openai_client
+        self._pass_provider: Optional[OmniPassImageProvider] = None
         # Providers constructed here, registered lazily on first use (register
         # is async; __init__ is not).
         self._pending_providers: list = []
@@ -114,6 +115,24 @@ class ImageGenerationTool:
             except Exception as e:
                 logger.error(f"Failed to initialize OpenRouter image provider: {e}")
 
+        # OmniAPI Pass image channel (1.5-M4): kept separate so Pass-first + BYOK fallback works cleanly
+        pass_cfg = getattr(self.settings, "omni_pass", None)
+        if pass_cfg and getattr(pass_cfg, "enabled", False) and getattr(pass_cfg, "code", ""):
+            try:
+                self._pass_provider = OmniPassImageProvider(
+                    ProviderConfig(
+                        api_key=pass_cfg.code,
+                        base_url=pass_cfg.base_url,
+                        timeout=pass_cfg.timeout,
+                        max_retries=pass_cfg.max_retries,
+                        enabled=pass_cfg.enabled,
+                    ),
+                    settings=self.settings,
+                )
+                logger.info("OmniAPI Pass image channel initialized")
+            except Exception as e:
+                logger.error(f"Failed to initialize OmniAPI Pass image channel: {e}")
+
     def _register_provider_async(self, provider) -> None:
         """Store provider for async registration later."""
         self._pending_providers.append(provider)
@@ -157,8 +176,20 @@ class ImageGenerationTool:
             storage_base_path=self.settings.storage.base_path,
         )
 
+    def get_pass_supported_models(self) -> set[str]:
+        if self._pass_provider is None:
+            return set()
+        return self._pass_provider.get_supported_models()
+
     def _get_default_model(self) -> str:
         """Get the default model based on configuration and available providers."""
+        from ..config.pass_channel import resolve_pass_image_model
+
+        # Pass-first when active and configured default is not explicitly pinned to a BYOK model
+        pass_default = resolve_pass_image_model(None, self.settings)
+        if pass_default and self._pass_provider is not None:
+            return pass_default
+
         # First try the configured default model
         configured_default = self.settings.images.default_model
 
@@ -230,20 +261,21 @@ class ImageGenerationTool:
             else str(background)
         )
 
-        # Determine which model to use
-        target_model = model or self._get_default_model()
+        # Determine which model to use (Pass-first when active)
+        from ..config.pass_channel import PassExhaustedError, publish_pass_event, resolve_pass_image_model
+
+        pass_model = resolve_pass_image_model(model, self.settings) if self._pass_provider is not None else None
+        using_pass = bool(pass_model and self._pass_provider is not None)
+        target_model = pass_model if using_pass else (model or self._get_default_model())
 
         # Get the provider for this model
-        provider = self.provider_registry.get_provider_for_model(target_model)
+        provider = self._pass_provider if using_pass else self.provider_registry.get_provider_for_model(target_model)
         if not provider:
             available_models = list(self.provider_registry.get_supported_models())
             if not available_models:
                 raise RuntimeError(
                     "No providers are available. Please ensure you have "
-                    "configured at least one provider with a valid API key. "
-                    "Set PROVIDERS__OPENAI__API_KEY for OpenAI, "
-                    "PROVIDERS__GEMINI__API_KEY for Gemini or "
-                    "PROVIDERS__OPENROUTER__API_KEY for OpenRouter's image models."
+                    "configured at least one provider with a valid API key or activated an OmniAPI Pass invite code."
                 )
             else:
                 raise RuntimeError(
@@ -305,9 +337,12 @@ class ImageGenerationTool:
 
         try:
             # Validate parameters for the specific model
-            validated_params = self.provider_registry.validate_model_request(
-                target_model, params
-            )
+            if using_pass:
+                validated_params = provider.validate_model_params(target_model, params)
+            else:
+                validated_params = self.provider_registry.validate_model_request(
+                    target_model, params
+                )
 
             # Generate image using the provider
             logger.info(
@@ -316,19 +351,55 @@ class ImageGenerationTool:
             )
 
             effective_n = max(1, int(validated_params.get("n", n)))
-            provider_response = await provider.generate_image(
-                model=target_model,
-                prompt=prompt,
-                quality=validated_params.get("quality", quality_str),
-                size=validated_params.get("size", size_str),
-                style=validated_params.get("style", style_str),
-                moderation=validated_params.get("moderation", moderation_str),
-                output_format=validated_params.get("output_format", output_format_str),
-                compression=validated_params.get("compression", compression),
-                background=validated_params.get("background", background_str),
-                n=effective_n,
-                **provider_kwargs,
-            )
+            try:
+                provider_response = await provider.generate_image(
+                    model=target_model,
+                    prompt=prompt,
+                    quality=validated_params.get("quality", quality_str),
+                    size=validated_params.get("size", size_str),
+                    style=validated_params.get("style", style_str),
+                    moderation=validated_params.get("moderation", moderation_str),
+                    output_format=validated_params.get("output_format", output_format_str),
+                    compression=validated_params.get("compression", compression),
+                    background=validated_params.get("background", background_str),
+                    n=effective_n,
+                    **provider_kwargs,
+                )
+            except PassExhaustedError:
+                # Seamless fallback to BYOK image provider if configured
+                if not using_pass:
+                    raise
+                fb_model = model or self.settings.images.default_model
+                fb_provider = self.provider_registry.get_provider_for_model(fb_model)
+                if not fb_provider:
+                    fb_models = self.provider_registry.get_supported_models()
+                    if fb_models:
+                        fb_model = next(iter(fb_models))
+                        fb_provider = self.provider_registry.get_provider_for_model(fb_model)
+                if not fb_provider or not fb_provider.is_available():
+                    raise
+                target_model = fb_model
+                provider = fb_provider
+                using_pass = False
+                validated_params = self.provider_registry.validate_model_request(target_model, {**params, "model": target_model})
+                publish_pass_event(
+                    self.settings,
+                    "pass.fallback",
+                    {"modality": "image", "provider": provider.name, "model": target_model},
+                )
+                provider_response = await provider.generate_image(
+                    model=target_model,
+                    prompt=prompt,
+                    quality=validated_params.get("quality", quality_str),
+                    size=validated_params.get("size", size_str),
+                    style=validated_params.get("style", style_str),
+                    moderation=validated_params.get("moderation", moderation_str),
+                    output_format=validated_params.get("output_format", output_format_str),
+                    compression=validated_params.get("compression", compression),
+                    background=validated_params.get("background", background_str),
+                    n=effective_n,
+                    **provider_kwargs,
+                )
 
             # All generated images (one entry unless the provider returned a
             # real list of >1). Falls back to the single primary image.
@@ -437,7 +508,12 @@ class ImageGenerationTool:
 
     def get_available_providers(self) -> list[str]:
         """Get list of available provider names."""
-        return [
+        from ..config.pass_channel import is_pass_usable
+
+        out = [
             provider.name
             for provider in self.provider_registry.get_available_providers()
         ]
+        if self._pass_provider is not None and is_pass_usable(self.settings, "image"):
+            out.insert(0, self._pass_provider.name)
+        return out

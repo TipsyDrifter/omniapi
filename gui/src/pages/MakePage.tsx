@@ -3,6 +3,7 @@ import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-r
 import type { GenKind, GenRequest } from "@/api/types";
 import { clearCarry, injectDemoFailures, loadGenerations, loadOptions, selectTrayIds, startGeneration, useMake } from "@/store/make";
 import { Glyph, ImageForm, KINDS, KIND_META, MusicForm, SpeechForm, TranscriptForm, Tray, VideoForm, isGenKind, lastKind, rememberKind, type FormProps } from "@/components/make";
+import PassBanner from "@/components/PassBanner";
 import { ApiError } from "@/api/client";
 
 /* 生成 `/make/:kind`（1.1-M3，D32–D35）：不開 Claude Code 也能生圖、改圖、生語音、作曲、轉錄。
@@ -18,11 +19,11 @@ export default function MakePage() {
 const FORMS: Record<GenKind, (p: FormProps) => ReactElement> = { image: ImageForm, speech: SpeechForm, music: MusicForm, transcript: TranscriptForm, video: VideoForm };
 
 const SUBS: Record<GenKind, string> = {
-  image: "送出後留在這頁，成品從右邊出件；放一張來源圖就變成改圖",
-  speech: "念好從右邊出件，當場可播",
-  music: "要等 1～3 分鐘；送出後可以離開，回來還在",
-  transcript: "放一段音檔，逐字稿從右邊出件",
-  video: "一支要等 1～5 分鐘、幾毛到幾塊美金；送出前會再確認一次費用",
+  image: "送出後留在這頁，成品從右側出件；放一張來源圖即轉為改圖",
+  speech: "合成後直接從右側出件試聽與收存",
+  music: "譜曲約需 1～3 分鐘；送出後可先離開，完成會自動收進作品",
+  transcript: "放入錄音檔，整理好的逐字稿會從右側出件",
+  video: "每支約需 1～5 分鐘；送出前會再次列出預估費用供你確認",
 };
 
 function Make({ kind }: { kind: GenKind }) {
@@ -87,13 +88,14 @@ function Make({ kind }: { kind: GenKind }) {
           ))}
         </div>
       </div>
+      <PassBanner />
       {opts?.sandbox ? (
         <div className="warn mk-sandbox">
           <b>離線沙盒</b>：不呼叫供應商、不花錢，做出來的是示範檔（圖是色塊、聲音是嗶聲、影片是一支 2 秒的示範片）。
         </div>
       ) : opts?.offline ? (
         <div className="warn mk-sandbox">
-          <b>離線模式</b>：這台 daemon 不呼叫供應商，送出會失敗。
+          <b>離線模式</b>：目前不連線呼叫供應商，送出不會執行。
         </div>
       ) : null}
       {carry && carry.kind === kind ? (
@@ -105,7 +107,7 @@ function Make({ kind }: { kind: GenKind }) {
               {carry.what}
               {/* 影片相關的新畫面不顯示內部編號；圖片、音檔的這一行照舊 */}
               {carry.kind === "video" ? null : <span className="code">{carry.id}</span>}
-              <span className="mk-carry-why">還沒送出——看一眼預估費用再按。</span>
+              <span className="mk-carry-why">尚未送出——確認預估費用後即可開始。</span>
             </span>
             {carry.note ? <span className="mk-carry-note">{carry.note}</span> : null}
           </span>
@@ -114,7 +116,7 @@ function Make({ kind }: { kind: GenKind }) {
               回到這件作品
             </Link>
             <button type="button" className="mk-mini" onClick={clearCarry}>
-              清掉這行
+              取消帶入
             </button>
           </span>
         </div>

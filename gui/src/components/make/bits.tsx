@@ -168,7 +168,20 @@ export function sameNames(models: { id: string; name?: string }[]): Set<string> 
 
 /** 走哪條路：經 OpenRouter／某某直連 */
 export const viaText = (provider: string) => (provider === "openrouter" ? "經 OpenRouter" : `${PROVIDER_ZH[provider] ?? provider} 直連`);
-const PROVIDER_ZH: Record<string, string> = { openai: "OpenAI", google: "Google", elevenlabs: "ElevenLabs", kie: "kie.ai", deepseek: "DeepSeek", anthropic: "Anthropic" };
+const PROVIDER_ZH: Record<string, string> = {
+  openai: "OpenAI",
+  google: "Google",
+  elevenlabs: "ElevenLabs",
+  kie: "kie.ai",
+  deepseek: "DeepSeek",
+  anthropic: "Anthropic",
+  xai: "xAI",
+  minimax: "MiniMax",
+  moonshot: "Moonshot",
+  zai: "Z.ai",
+  qwen: "Qwen",
+  mistral: "Mistral",
+};
 
 /** ModelList 一列的名字：模型名（同名的帶上走哪條路）＋關閉日／未整理／送不出的原因（目錄的英文備註留在 title 當補充） */
 export function genRowLabel(m: GenModel, dup?: Set<string>): string {

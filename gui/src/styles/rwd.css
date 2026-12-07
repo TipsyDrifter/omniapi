@@ -15,7 +15,7 @@
 
 /* ---------- 只在某些段或觸控才出現的零件：預設藏起來 ---------- */
 .only-s, .only-touch { display: none !important; }
-.tabbar, .ctxbar, .feed-more, .stack-dots, .foot-theme, .wk-filterbtn, .ch-kebab, .cm-kebab { display: none; }
+.tabbar, .ctxbar, .feed-more, .stack-dots, .foot-theme, .wk-filterbtn, .cm-kebab { display: none; }
 
 /* 生成頁表單的外框：寬版不存在（主要輸入欄、參數欄照舊是 .mk-grid 的直接子項）；窄的時候才當一欄的容器 */
 .mk-form { display: contents; }
@@ -27,8 +27,8 @@
   font-family: var(--font-label); font-weight: 800; font-size: var(--fs-l); line-height: 1; letter-spacing: 0.05em;
 }
 .kebab:hover, .kebab[aria-expanded="true"] { border-color: var(--ink); background: var(--paper-deep); }
-/* 聊天表頭與訊息上的「⋯」平常藏著（寫在 .kebab 之後，才蓋得過它的 display） */
-.kebab.ch-kebab, .kebab.cm-kebab { display: none; }
+/* 訊息上的「⋯」平常藏著（寫在 .kebab 之後，才蓋得過它的 display）；聊天表頭的「⋯」全斷點常駐收納動作 */
+.kebab.cm-kebab { display: none; }
 
 /* 聊天表頭收進「⋯」的動作清單（M 段在表頭右邊、S 段在返回列右邊） */
 .ch-acts, .ctx-r { position: relative; }
@@ -84,8 +84,7 @@ html.sheet-lock { overflow: hidden; }
   .hero, .runpage { grid-template-columns: 380px minmax(0, 1fr); }
   .fbody { grid-template-columns: minmax(0, 1fr) 300px; column-gap: 24px; }
   .lower { grid-template-columns: minmax(0, 1fr) 340px; column-gap: 32px; }
-  /* 聊天 */
-  .chatpage { grid-template-columns: 360px minmax(0, 1fr); }
+  /* 聊天：左欄寬度由使用者拖曳設定（--chat-side-w） */
   /* 生成 */
   .mk-grid.with-tray { grid-template-columns: minmax(0, 1fr) 340px 280px; column-gap: 24px; }
   /* 派工 */
@@ -147,12 +146,9 @@ html.sheet-lock { overflow: hidden; }
   .dp-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 28px; }
   .dp-hopts { grid-template-columns: minmax(0, 1fr); }
 
-  /* 聊天：清單欄 280；表頭的動作收進「⋯」、對話 id 拿掉；作品標籤的圖 288→220 */
-  .chatpage { grid-template-columns: 280px minmax(0, 1fr); }
+  /* 聊天：對話 id 拿掉；作品標籤的圖 288→220 */
   .chat-sechead h2 { font-size: 40px; }
   .ch-id { display: none; }
-  .ch-acts > .ch-act, .ch-acts > .navsep { display: none; }
-  .ch-acts > .ch-kebab { display: inline-grid; }
   .gp.done { grid-template-columns: 220px minmax(0, 1fr); }
 
   /* 生成：有出件口時表單併成一欄（提示詞→來源圖→模型→輸出→送出），出件口留在右邊 300 */
@@ -223,7 +219,7 @@ html.sheet-lock { overflow: hidden; }
   .wl-side { position: static; display: grid; grid-template-columns: 1fr 1fr; column-gap: 28px; align-items: start; }
   .pc-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .wl-hero h1 { font-size: 60px; }
-  .unl { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .unl { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   .empty-board { grid-template-columns: 320px minmax(0, 1fr); }
 }
 
@@ -265,8 +261,10 @@ html.sheet-lock { overflow: hidden; }
   .ml-unit { display: block; }
   .mr { grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "id price st" "tags caps st"; row-gap: 4px; }
   .mr-caps { justify-content: flex-end; }
-  .md-inline .md-pane .body { grid-template-columns: 1fr; }
+  .md-inline .md-pane .body { display: grid; grid-template-columns: 1fr; }
   .md-inline .md-pane .body .sec:nth-child(odd) { border-right: 0; }
+  .aa-body { grid-template-columns: minmax(0, 1fr); }
+  .aa-front { border-left: 0; border-top: 1px solid var(--ink-25); }
 }
 
 /* =====================================================================
@@ -425,6 +423,7 @@ html.sheet-lock { overflow: hidden; }
 
   /* ---- 聊天：清單與對話拆成兩層；對話跟著整頁捲、輸入區貼底 ---- */
   .chatpage { display: block; padding-top: 14px; padding-bottom: 0; }
+  .chat-resizer { display: none; }
   .chat-side, .chat-main { height: auto; }
   .chatpage.is-thread { padding-top: 0; }
   .chatpage.is-thread .chat-side { display: none; }
@@ -469,13 +468,14 @@ html.sheet-lock { overflow: hidden; }
   /* 編輯舊訊息：貼底的輸入區收起，鍵盤的空間讓給編輯框 */
   .chatbox.editing .ch-dock { display: none; }
   .cs-strip { border-top: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .cs-strip > * { flex: none; white-space: nowrap; }
   .cs-btn .code { white-space: nowrap; }
   .composer-send { padding: 0 14px; }
   .composer-att { padding: 0 12px; }
   .cd-cmp { grid-template-columns: 64px 1fr 1fr; }
   .cd-acts { flex-wrap: wrap; }
   .cd-alt { flex-basis: 100%; }
-  .ck-pop, .ck-float { width: calc(100vw - 2 * var(--m)); }
+  .ck-pop, .ck-float, .ce-pop { width: calc(100vw - 2 * var(--m)); }
 
   /* ---- 生成：一欄；送出列貼在分頁列上方；出件口排在表單之後 ---- */
   .mk { padding-top: 14px; }
@@ -561,6 +561,7 @@ html.sheet-lock { overflow: hidden; }
   .wk-acts .stamp-btn { white-space: normal; }
 
   /* ---- 費用 ---- */
+  .costs-range { margin-left: 0; width: 100%; }
   .costs-page { display: flex; flex-direction: column; gap: 6px; }
   /* 直排時 align-self 管的是寬度：`.costs` 原本的 start 會讓帳本縮成內容寬，兩本帳對不齊（D48 主人抓到的那處） */
   .costs-page .costs { align-self: stretch; }
@@ -571,10 +572,17 @@ html.sheet-lock { overflow: hidden; }
   .dayrows li { grid-template-columns: 76px minmax(0, 1fr) 64px; }
   .ledger { padding: 14px 14px; }
   .ledger .total .big { font-size: var(--fs-num-m); }
-  /* 最近的生成：狀態欄拿掉（失敗的那筆在「沒有作品」那格表示），模型名可以換行 */
+  /* 最近的生成／呼叫紀錄：行動版兩行重排，抽屜改滿寬底部升起 */
   .rg-row { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "t tool c" "m m go"; row-gap: 2px; }
   .rg-t { grid-area: t; } .rg-tool { grid-area: tool; } .rg-c { grid-area: c; } .rg-m { grid-area: m; } .rg-go { grid-area: go; }
   .rg-s { display: none; }
+  .ci-q { max-width: none; margin-left: 0; flex-basis: 100%; }
+  .ci-row { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "t tool c" "main main go"; row-gap: 4px; }
+  .ci-t { grid-area: t; } .ci-tool { grid-area: tool; flex-direction: row; align-items: baseline; gap: 6px; }
+  .ci-c { grid-area: c; } .ci-main { grid-area: main; } .ci-go { grid-area: go; align-self: end; }
+  .ci-drawer { top: 8vh; left: 0; right: 0; bottom: 0; width: 100%; border-left: 0; border-top: 2px solid var(--ink); }
+  .ci-head { padding: 14px 16px 12px; }
+  .ci-body { padding: 14px 16px 28px; }
 
   /* ---- 設定・模型・引導（1.3-M4，styles/settings.css；稿 prototypes/settings-models-design/sm.css 的同一段） ---- */
   .smp { padding-top: 14px; }
@@ -653,6 +661,17 @@ html.sheet-lock { overflow: hidden; }
   .unl { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .unl div:nth-child(4) { border-left: 0; }
   .unl div:nth-child(n+4) { border-top: 1px solid var(--ink-25); }
+  .wl-doors { grid-template-columns: 1fr; }
+  .wl-door { margin-right: 0; padding: 10px 0; border-right: 0; border-bottom: 1px dashed var(--ink-25); }
+  .wl-door:last-child { border-bottom: 0; }
+  .wl-gate-tabs { grid-template-columns: 1fr; }
+  .wl-gate-tab + .wl-gate-tab { border-left: 0; border-top: 1.5px solid var(--ink-25); }
+  .pass-kv-grid { grid-template-columns: 1fr; }
+  .byok-sum { grid-template-columns: minmax(0, 1fr) auto; row-gap: 4px; }
+  .byok-mods, .byok-pitch { grid-column: 1 / -1; }
+  .mcp-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .mcp-st { grid-column: 1 / -1; order: 3; }
+  .mcp-snip-bar .mcp-copy { margin-left: 0; }
   /* 等級別名對照表：手機改成上下排（稿裡模型名被擠成一字一行，D50 指定要改）——每一列＝等級名一行、「現在 → 建議」各一行 */
   .tierfix table, .tierfix tbody { display: block; width: 100%; }
   .tierfix tr { display: grid; grid-template-columns: 18px minmax(0, 1fr); column-gap: 6px; row-gap: 2px; padding: 6px 0; border-bottom: 1px dashed var(--ink-25); }

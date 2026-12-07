@@ -1,0 +1,118 @@
+/* =====================================================================
+   風格三：現代素箋（studio）— 安靜克制的現代瑞士編輯組版
+   · 淺色「霧石素紙」（data-theme="studio-light"）：低眩光柔和素紙 `#f5f5f4` ＋端正石墨墨色
+   · 深色「石墨暗場」（data-theme="studio-dark"）：中性霧面石墨 `#17181b`（與編輯器視窗同色溫、零刺眼死黑）
+   · 靠端正的 IBM Plex Sans / Mono、充足留白與極少水平基準線呼吸，長時閱讀與並排開發最省眼力
+   ===================================================================== */
+
+[data-style="studio"] {
+  --font-display: "IBM Plex Sans", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+  --font-kai: "IBM Plex Sans", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+  --font-label: "IBM Plex Sans", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+  --font-sans: "IBM Plex Sans", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+  --font-mono: "IBM Plex Mono", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", monospace;
+  --display-wdth: 100;
+  --num-wdth: 100;
+
+  /* 現代編輯字階：乾淨克制、無誇張巨字壓迫感 */
+  --fs-hero: 40px;
+  --fs-num-l: 34px;
+  --fs-sec: 26px;
+  --fs-title: 24px;
+  --fs-logo: 20px;
+  --fs-num-m: 28px;
+  --fs-h2: 22px;
+  --fs-h3: 18px;
+  --fs-h4: 16.5px;
+  --fs-lead: 16px;
+  --fs-l: 15px;
+  --fs-base: 14px;
+  --fs-s: 13px;
+  --fs-xs: 12px;
+  --fs-m11: 11.5px;
+  --fs-m10: 10.5px;
+  --lh-num: 1.05;
+  --lh-title: 1.3;
+  --lh-body: 1.65;
+
+  --t-print: 150ms ease-out;
+  --t-stamp: 150ms ease-out;
+  --t-pick: 120ms ease;
+  --t-bar: 150ms ease;
+  --drum-anim: spin 2s linear infinite;
+
+  /* 關閉孔版雙色套印與雜訊網點 */
+  --riso-pink-ovp: transparent;
+  --riso-blue-ovp: var(--ink);
+  --ovp-dx: 0px;
+  --ovp-dy: 0px;
+  --ovp-blend: normal;
+  --halftone: none;
+  --ledger-shadow: none;
+  --page-wash: none;
+  --grain-opacity: 0;
+}
+
+/* ---------------- 3A. 淺色：霧石素紙 ---------------- */
+[data-style="studio"][data-scheme="light"],
+[data-theme="studio-light"] {
+  color-scheme: light;
+  --paper: #f5f5f4;
+  --paper-deep: #ebebea;
+  --ink: #1c1d20;
+  --ink-70: #575a61;
+  --ink-45: rgba(87, 90, 97, 0.45);
+  --ink-25: rgba(28, 29, 32, 0.16);
+  --ink-12: rgba(28, 29, 32, 0.08);
+
+  --accent-num: #1c1d20;
+  --accent-calm: #575a61;
+
+  --riso-pink: #b85448;
+  --riso-blue: #386b99;
+  --riso-yellow: #8c6b1c;
+
+  --h-claude-ink: #b85448;
+  --h-claude-on: #f5f5f4;
+  --h-codex-ink: #386b99;
+  --h-codex-on: #f5f5f4;
+  --h-gemini-ink: #8c6b1c;
+  --h-gemini-on: #f5f5f4;
+
+  --err-stripe: rgba(184, 84, 72, 0.08);
+  --err-stripe-solid: repeating-linear-gradient(135deg, #9e3f35 0 1.5px, transparent 1.5px 4px);
+  --err-badge-bg: #9e3f35;
+  --err-badge-fg: #f5f5f4;
+}
+
+/* ---------------- 3B. 深色：石墨暗場 ---------------- */
+[data-style="studio"][data-scheme="dark"],
+[data-theme="studio-dark"] {
+  color-scheme: dark;
+  --paper: #17181b;
+  --paper-deep: #202226;
+  --ink: #e3e5e8;
+  --ink-70: #969ba4;
+  --ink-45: rgba(150, 155, 164, 0.45);
+  --ink-25: rgba(227, 229, 232, 0.15);
+  --ink-12: rgba(227, 229, 232, 0.08);
+
+  --accent-num: #e3e5e8;
+  --accent-calm: #969ba4;
+
+  --riso-pink: #d47468;
+  --riso-blue: #6499c7;
+  --riso-yellow: #c7a246;
+
+  --h-claude-ink: #d47468;
+  --h-claude-on: #17181b;
+  --h-codex-ink: #6499c7;
+  --h-codex-on: #17181b;
+  --h-gemini-ink: #c7a246;
+  --h-gemini-on: #17181b;
+
+  --err-stripe: rgba(212, 116, 104, 0.11);
+  --err-stripe-solid: repeating-linear-gradient(135deg, #d47468 0 1.5px, transparent 1.5px 4px);
+  --err-badge-bg: #d47468;
+  --err-badge-fg: #17181b;
+}

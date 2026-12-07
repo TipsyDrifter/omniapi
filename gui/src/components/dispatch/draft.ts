@@ -18,6 +18,8 @@ export interface Draft {
   /** 聊天側的 system prompt（派工不用） */
   system: string;
   model: ModelSel;
+  /** 思考強度：空字串＝模型預設，其餘為 low｜medium｜high｜xhigh｜max */
+  effort: string;
   longtail: boolean;
   harness: HarnessSel;
   /** 重播來源 run id；空＝最近一筆 */
@@ -35,6 +37,7 @@ export const DEFAULT_DRAFT: Draft = {
   title: "",
   system: "",
   model: { kind: "tier", tier: "cheap" },
+  effort: "",
   longtail: false,
   harness: "auto",
   replayId: "",
@@ -152,7 +155,7 @@ export function providerOf(id: string | null, entry: ModelEntry | null): string 
 export function claudeEndpoint(provider: string | null, auth: Draft["auth"]): string | null {
   if (!provider) return null;
   if (provider === "anthropic") return auth === "api" ? "anthropic-api" : "anthropic";
-  if (provider === "deepseek") return "deepseek";
+  if (provider === "deepseek" || provider === "minimax" || provider === "moonshot" || provider === "zai") return provider;
   return "openrouter";
 }
 
@@ -172,7 +175,7 @@ export function fmtPricing(p: ModelEntry["pricing"]): string | null {
 }
 
 /** 表單 → POST /api/runs 的 body */
-export function buildSpec(d: Draft, eff: { harness: string | null; provider: string | null }): RunSpecInput {
+export function buildSpec(d: Draft, eff: { harness: string | null; provider: string | null; effort?: string | null }): RunSpecInput {
   const spec: RunSpecInput = { prompt: d.prompt, dispatcher: "GUI" };
   if (d.harness === "replay") {
     const src = d.replayId.trim();
@@ -183,6 +186,7 @@ export function buildSpec(d: Draft, eff: { harness: string | null; provider: str
     if (d.harness !== "auto") spec.harness = d.harness;
     if (eff.harness === "claude" && !d.search) spec.search = false;
     if (eff.provider === "anthropic" && d.auth === "api") spec.auth = "api";
+    if (eff.effort && eff.harness !== "gemini") spec.effort = eff.effort;
   }
   const cwd = d.cwd.trim();
   if (cwd) spec.cwd = cwd;

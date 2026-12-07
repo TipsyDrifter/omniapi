@@ -26,7 +26,10 @@ def _exe(p: Path) -> Path:
 def _settings(claude_cli: str = "", **enabled):
     provs = {
         n: SimpleNamespace(enabled=enabled.get(n, False), api_key="k-" + n if enabled.get(n) else "")
-        for n in ("openai", "gemini", "deepseek", "anthropic", "openrouter", "elevenlabs", "kie")
+        for n in (
+            "openai", "gemini", "deepseek", "xai", "minimax", "moonshot",
+            "zai", "qwen", "mistral", "anthropic", "openrouter", "elevenlabs", "kie",
+        )
     }
     return SimpleNamespace(
         providers=SimpleNamespace(**provs),

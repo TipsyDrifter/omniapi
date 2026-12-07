@@ -348,6 +348,9 @@ class Runtime:
                 providers_to_close.setdefault(id(provider), provider)
             for provider in ctx.image_generation_tool._pending_providers:
                 providers_to_close.setdefault(id(provider), provider)
+            if getattr(ctx.image_generation_tool, "_pass_provider", None) is not None:
+                p = ctx.image_generation_tool._pass_provider
+                providers_to_close.setdefault(id(p), p)
             for attr in ("_provider", "_gemini_provider"):
                 p = getattr(ctx.image_editing_tool, attr, None)
                 if p is not None:
@@ -366,6 +369,9 @@ class Runtime:
                     seen: dict[int, Any] = {}
                     for provider in [*tool.provider_registry.get_all_providers(), *getattr(tool, "_pending_providers", [])]:
                         seen.setdefault(id(provider), provider)
+                    if getattr(tool, "_pass_provider", None) is not None:
+                        p = tool._pass_provider
+                        seen.setdefault(id(p), p)
                     for provider in seen.values():
                         if hasattr(provider, "close"):
                             await provider.close()

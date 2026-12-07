@@ -13,7 +13,7 @@ export function Toolbox({ on, onChange }: { on: boolean; onChange: (v: boolean) 
         </button>
       </div>
       <p className="dp-modenote">
-        <b>派工</b>＝給它工具，能進資料夾動檔案。<b>聊天</b>＝只講話，碰不到檔案。
+        <b>派工</b>＝交鑰匙進資料夾讀檔、改檔、跑指令。<b>聊天</b>＝坐下來純討論，不碰專案檔案（若要生圖或做音樂請去「生成」）。
       </p>
     </div>
   );

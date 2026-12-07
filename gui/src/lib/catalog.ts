@@ -213,11 +213,27 @@ export const EXTRA_CAPS: Partial<Record<Modality, [string, string][]>> = {
   text: [["pdf", "收 PDF"], ["audio", "收音訊"]],
 };
 export const CAP_ZH: Record<string, string> = {
-  vision: "看圖", tools: "用工具", reasoning: "推理", pdf: "收 PDF", audio: "收音訊", structured_output: "結構化輸出", anthropic_endpoint: "Anthropic 相容端點",
+  vision: "看圖", tools: "用工具", reasoning: "推理", efforts: "可調思考強度", pdf: "收 PDF", audio: "收音訊", structured_output: "結構化輸出", anthropic_endpoint: "Anthropic 相容端點",
   edit: "改圖", inpaint: "局部重繪", multi_reference: "多張參考圖", max_edge: "指定最長邊", input_fidelity: "保留原圖細節", sizes: "多種尺寸",
   timestamps: "時間碼", diarization: "分辨說話者", logprobs: "logprobs", srt: "SRT 字幕", vtt: "VTT 字幕", translate: "翻成英文",
   instructions: "可下語氣指示", expressive: "情緒表現", realtime: "即時", low_latency: "低延遲",
 };
+
+export const EFFORT_INFO: Record<string, { short: string; note: string }> = {
+  low: { short: "低", note: "輕快省時，適合直白問題" },
+  medium: { short: "中", note: "均衡思考，日常主力" },
+  high: { short: "高", note: "深入推演複雜邏輯" },
+  xhigh: { short: "極高", note: "長程深度推理" },
+  max: { short: "最高", note: "全力思考，耗時與花費最高" },
+};
+
+/** 模型支援的思考強度檔位（不支援推理時回空陣列） */
+export function effortsOf(m: ModelEntry | null | undefined): string[] {
+  if (!m?.capabilities?.reasoning) return [];
+  const raw = m.capabilities.efforts;
+  if (Array.isArray(raw) && raw.length > 0) return raw.filter((x): x is string => typeof x === "string");
+  return ["low", "medium", "high"];
+}
 /** 能力有沒有（值可能是布林、數字、陣列） */
 export function hasCap(m: ModelEntry, k: string): boolean {
   const v = (m.capabilities ?? {})[k];

@@ -1,45 +1,281 @@
-/* 主題倉庫（決策記錄 D25）：D3 預設，I2 候選。
-   換主題＝改 <html data-theme>，元件只吃語意 token（見 d3.css 註解）。 */
+/* 外觀與主題倉庫：拆分為「風格語言（Style）× 明暗模式（Mode：淺色／深色／跟隨系統）」雙軸架構。
+   預設組合：孔版印務（riso）× 跟隨系統（system）。
+   每套風格除了語意色票，亦各自擁有獨立的全站版面與元件結構語法（見 riso.css / kyo.css / studio.css / editorial.css / kyo-pages.css / studio-pages.css）。 */
 import { useSyncExternalStore } from "react";
 
-export type ThemeId = "d3" | "i2";
+export type StyleId = "riso" | "kyo" | "studio";
+export type AppearanceMode = "light" | "dark" | "system";
+export type ColorScheme = "light" | "dark";
+export type ThemeId = "d3" | "riso-dark" | "kyo-light" | "kyo-dark" | "studio-light" | "studio-dark";
+export type ChatWidth = "standard" | "wide" | "full";
 
-export interface ThemeMeta {
-  id: ThemeId;
-  /** 主題全名（中文） */
-  name: string;
-  /** 短代號，放在切換鈕上 */
-  short: string;
-  /** 一句話 */
+export interface ChatWidthMeta {
+  id: ChatWidth;
+  label: string;
   note: string;
 }
 
-export const THEMES: ThemeMeta[] = [
-  { id: "d3", name: "孔版雙色疊印", short: "D3", note: "3＋1 色：粉＝Claude Code、藍＝Codex、黃＝Gemini CLI，墨負責其他一切" },
-  { id: "i2", name: "文庫組版 × 京の色", short: "I2", note: "候選主題：日本傳統色帳對到同一套 token（柿・錆青磁・深支子）" },
+export interface StyleMeta {
+  id: StyleId;
+  /** 風格全名 */
+  name: string;
+  /** 頂欄與行動端短稱 */
+  short: string;
+  /** 淺色變體名稱 */
+  lightName: string;
+  /** 深色變體名稱 */
+  darkName: string;
+  /** 設定頁說明 */
+  note: string;
+  /** 設定頁雙半色票預覽色（僅供預覽方塊呈現日夜對照） */
+  preview: {
+    lightBg: string;
+    lightFg: string;
+    lightAcc: string;
+    darkBg: string;
+    darkFg: string;
+    darkAcc: string;
+  };
+}
+
+export interface ModeMeta {
+  id: AppearanceMode;
+  label: string;
+  note: string;
+}
+
+export const STYLES: StyleMeta[] = [
+  {
+    id: "riso",
+    name: "孔版印務",
+    short: "孔版",
+    lightName: "孔版疊印",
+    darkName: "暗室孔版",
+    note: "雙色錯位套印、實墨框、打孔油墨票券與橡皮章",
+    preview: {
+      lightBg: "#e9ecee",
+      lightFg: "#1f2330",
+      lightAcc: "#ff48b0",
+      darkBg: "#131419",
+      darkFg: "#eceef4",
+      darkAcc: "#38bdf8",
+    },
+  },
+  {
+    id: "kyo",
+    name: "京・霜月",
+    short: "霜月",
+    lightName: "白練霜月",
+    darkName: "宵墨霜月",
+    note: "無框通透和紙與黒橡漆底、明朝體綴柿色點、和裝束帶",
+    preview: {
+      lightBg: "#f3eee1",
+      lightFg: "#25231d",
+      lightAcc: "#c86b3c",
+      darkBg: "#181714",
+      darkFg: "#ebe4d4",
+      darkAcc: "#d97b4e",
+    },
+  },
+  {
+    id: "studio",
+    name: "現代素箋",
+    short: "素箋",
+    lightName: "霧石素紙",
+    darkName: "石墨暗場",
+    note: "端正 IBM Plex 字體、充足留白與極簡水平細線，長時工作最省眼力",
+    preview: {
+      lightBg: "#f5f5f4",
+      lightFg: "#1c1d20",
+      lightAcc: "#386b99",
+      darkBg: "#17181b",
+      darkFg: "#e3e5e8",
+      darkAcc: "#6499c7",
+    },
+  },
 ];
 
-const KEY = "omniapi.theme";
-const DEFAULT: ThemeId = "d3";
+export const MODES: ModeMeta[] = [
+  { id: "light", label: "淺色", note: "固定使用白晝色調" },
+  { id: "dark", label: "深色", note: "固定使用夜間護眼色調" },
+  { id: "system", label: "跟隨系統", note: "隨系統日夜自動切換" },
+];
+
+export const CHAT_WIDTHS: ChatWidthMeta[] = [
+  { id: "standard", label: "標準", note: "約 800px · 長文對談最省眼力" },
+  { id: "wide", label: "寬敞", note: "約 1040px · 適合閱讀程式碼與表格" },
+  { id: "full", label: "滿版", note: "撐滿右欄全部可用空間" },
+];
+
+const STYLE_KEY = "omniapi.style";
+const MODE_KEY = "omniapi.mode";
+const CHAT_WIDTH_KEY = "omniapi.chatWidth";
+const CHAT_SIDE_KEY = "omniapi.chatSideWidth";
+const LEGACY_KEY = "omniapi.theme";
+
+export const DEFAULT_STYLE: StyleId = "riso";
+export const DEFAULT_MODE: AppearanceMode = "system";
+export const DEFAULT_CHAT_WIDTH: ChatWidth = "standard";
+export const DEFAULT_CHAT_SIDE_WIDTH = 300;
+export const MIN_CHAT_SIDE_WIDTH = 220;
+export const MAX_CHAT_SIDE_WIDTH = 480;
+
+export interface AppearanceSnapshot {
+  style: StyleId;
+  mode: AppearanceMode;
+  scheme: ColorScheme;
+  themeId: ThemeId;
+  chatWidth: ChatWidth;
+}
+
 const listeners = new Set<() => void>();
+const mql = typeof window !== "undefined" && window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
 
-function read(): ThemeId {
-  const attr = document.documentElement.getAttribute("data-theme");
-  return THEMES.some((t) => t.id === attr) ? (attr as ThemeId) : DEFAULT;
+function isStyleId(v: string | null): v is StyleId {
+  return v === "riso" || v === "kyo" || v === "studio";
 }
 
-export function getTheme(): ThemeId {
-  return read();
+function isMode(v: string | null): v is AppearanceMode {
+  return v === "light" || v === "dark" || v === "system";
 }
 
-export function setTheme(id: ThemeId): void {
-  document.documentElement.setAttribute("data-theme", id);
+function isChatWidth(v: string | null): v is ChatWidth {
+  return v === "standard" || v === "wide" || v === "full";
+}
+
+export function clampChatSideWidth(px: number): number {
+  if (!Number.isFinite(px)) return DEFAULT_CHAT_SIDE_WIDTH;
+  return Math.round(Math.min(MAX_CHAT_SIDE_WIDTH, Math.max(MIN_CHAT_SIDE_WIDTH, px)));
+}
+
+export function readChatSideWidth(): number {
+  if (typeof window === "undefined") return DEFAULT_CHAT_SIDE_WIDTH;
   try {
-    localStorage.setItem(KEY, id);
+    const raw = localStorage.getItem(CHAT_SIDE_KEY);
+    if (!raw) return DEFAULT_CHAT_SIDE_WIDTH;
+    return clampChatSideWidth(Number(raw));
   } catch {
-    /* private mode 等情況：不記住也沒關係 */
+    return DEFAULT_CHAT_SIDE_WIDTH;
+  }
+}
+
+export function saveChatSideWidth(px: number): number {
+  const clamped = clampChatSideWidth(px);
+  try {
+    localStorage.setItem(CHAT_SIDE_KEY, String(clamped));
+  } catch {
+    /* ignore */
+  }
+  return clamped;
+}
+
+function systemScheme(): ColorScheme {
+  return mql?.matches ? "dark" : "light";
+}
+
+function toThemeId(style: StyleId, scheme: ColorScheme): ThemeId {
+  if (style === "riso") return scheme === "light" ? "d3" : "riso-dark";
+  if (style === "kyo") return scheme === "light" ? "kyo-light" : "kyo-dark";
+  return scheme === "light" ? "studio-light" : "studio-dark";
+}
+
+function readStored(): { style: StyleId; mode: AppearanceMode; chatWidth: ChatWidth } {
+  if (typeof document === "undefined") {
+    return { style: DEFAULT_STYLE, mode: DEFAULT_MODE, chatWidth: DEFAULT_CHAT_WIDTH };
+  }
+  try {
+    let s = localStorage.getItem(STYLE_KEY);
+    let m = localStorage.getItem(MODE_KEY);
+    const cw = localStorage.getItem(CHAT_WIDTH_KEY);
+    if (!s) {
+      const legacy = localStorage.getItem(LEGACY_KEY);
+      if (legacy === "i2") {
+        s = "kyo";
+        if (!m) m = "light";
+      } else if (legacy === "d3") {
+        s = "riso";
+        if (!m) m = "light";
+      }
+    }
+    const attrStyle = document.documentElement.getAttribute("data-style");
+    const attrWidth = document.documentElement.getAttribute("data-chat-width");
+    const style: StyleId = isStyleId(s) ? s : isStyleId(attrStyle) ? attrStyle : DEFAULT_STYLE;
+    const mode: AppearanceMode = isMode(m) ? m : DEFAULT_MODE;
+    const chatWidth: ChatWidth = isChatWidth(cw) ? cw : isChatWidth(attrWidth) ? attrWidth : DEFAULT_CHAT_WIDTH;
+    return { style, mode, chatWidth };
+  } catch {
+    const attrStyle = document.documentElement.getAttribute("data-style");
+    const attrScheme = document.documentElement.getAttribute("data-scheme");
+    const attrWidth = document.documentElement.getAttribute("data-chat-width");
+    return {
+      style: isStyleId(attrStyle) ? attrStyle : DEFAULT_STYLE,
+      mode: attrScheme === "dark" || attrScheme === "light" ? attrScheme : DEFAULT_MODE,
+      chatWidth: isChatWidth(attrWidth) ? attrWidth : DEFAULT_CHAT_WIDTH,
+    };
+  }
+}
+
+let current: AppearanceSnapshot = (() => {
+  const { style, mode, chatWidth } = readStored();
+  const scheme: ColorScheme = mode === "system" ? systemScheme() : mode;
+  return { style, mode, scheme, themeId: toThemeId(style, scheme), chatWidth };
+})();
+
+function applyToDom(snap: AppearanceSnapshot): void {
+  if (typeof document === "undefined") return;
+  const root = document.documentElement;
+  root.setAttribute("data-style", snap.style);
+  root.setAttribute("data-scheme", snap.scheme);
+  root.setAttribute("data-theme", snap.themeId);
+  root.setAttribute("data-chat-width", snap.chatWidth);
+}
+
+function updateSnapshot(style: StyleId, mode: AppearanceMode, chatWidth: ChatWidth, persist: boolean): void {
+  const scheme: ColorScheme = mode === "system" ? systemScheme() : mode;
+  const themeId = toThemeId(style, scheme);
+  if (
+    current.style === style &&
+    current.mode === mode &&
+    current.scheme === scheme &&
+    current.themeId === themeId &&
+    current.chatWidth === chatWidth
+  ) {
+    applyToDom(current);
+    return;
+  }
+  current = { style, mode, scheme, themeId, chatWidth };
+  applyToDom(current);
+  if (persist) {
+    try {
+      localStorage.setItem(STYLE_KEY, style);
+      localStorage.setItem(MODE_KEY, mode);
+      localStorage.setItem(CHAT_WIDTH_KEY, chatWidth);
+    } catch {
+      /* 隱私瀏覽模式等無法寫入時忽略 */
+    }
   }
   listeners.forEach((l) => l());
+}
+
+if (typeof document !== "undefined") {
+  applyToDom(current);
+  mql?.addEventListener("change", () => {
+    if (current.mode === "system") {
+      updateSnapshot(current.style, "system", current.chatWidth, false);
+    }
+  });
+}
+
+export function setStyle(style: StyleId): void {
+  updateSnapshot(style, current.mode, current.chatWidth, true);
+}
+
+export function setMode(mode: AppearanceMode): void {
+  updateSnapshot(current.style, mode, current.chatWidth, true);
+}
+
+export function setChatWidth(chatWidth: ChatWidth): void {
+  updateSnapshot(current.style, current.mode, chatWidth, true);
 }
 
 function subscribe(l: () => void): () => void {
@@ -47,7 +283,28 @@ function subscribe(l: () => void): () => void {
   return () => listeners.delete(l);
 }
 
-export function useTheme(): [ThemeId, (id: ThemeId) => void] {
-  const id = useSyncExternalStore(subscribe, read, () => DEFAULT);
-  return [id, setTheme];
+function getSnapshot(): AppearanceSnapshot {
+  return current;
+}
+
+const SERVER_FALLBACK: AppearanceSnapshot = {
+  style: DEFAULT_STYLE,
+  mode: DEFAULT_MODE,
+  scheme: "light",
+  themeId: "d3",
+  chatWidth: DEFAULT_CHAT_WIDTH,
+};
+
+export function useAppearance() {
+  const snap = useSyncExternalStore(subscribe, getSnapshot, () => SERVER_FALLBACK);
+  const styleMeta = STYLES.find((s) => s.id === snap.style) ?? STYLES[0];
+  const variantName = snap.scheme === "dark" ? styleMeta.darkName : styleMeta.lightName;
+  return {
+    ...snap,
+    styleMeta,
+    variantName,
+    setStyle,
+    setMode,
+    setChatWidth,
+  };
 }

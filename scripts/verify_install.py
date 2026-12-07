@@ -165,7 +165,7 @@ async def settings_v13(http: httpx.AsyncClient, st: dict) -> None:
     """v1.3: first-run welcome, settings that apply without a restart, the external-tools check."""
     s = (await http.get("/api/settings")).json()
     slots = s.get("providers") or {}
-    check("the settings API lists the seven providers", len(slots) == 7, list(slots))
+    check("the settings API lists the thirteen providers", len(slots) == 13, list(slots))
     keyed = [k for k, p in slots.items() if (p.get("key") or {}).get("set")]
     if keyed:
         print(f"SKIP a fresh install has no key, so the dashboard opens the first-run welcome (this environment has keys: {keyed})")

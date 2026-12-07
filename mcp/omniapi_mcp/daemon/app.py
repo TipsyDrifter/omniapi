@@ -223,6 +223,9 @@ def create_app(settings: Settings, *, host: str = DEFAULT_HOST, port: int = DEFA
                 yield
             finally:
                 heartbeat.cancel()
+                inst = getattr(app.state, "tool_installer", None)
+                if inst is not None:
+                    await inst.close()
                 logger.info("OmniAPI daemon shutting down (pid=%s)", os.getpid())
                 clear_pid()
                 await runtime.release(owner="daemon")
@@ -263,6 +266,7 @@ def create_app(settings: Settings, *, host: str = DEFAULT_HOST, port: int = DEFA
                 "configured": live_settings().providers.enabled_providers,
                 "text": c.text_tool.available_providers(),
                 "image": c.image_generation_tool.get_available_providers(),
+                "pass_active": _pass_active(live_settings()),
             },
             "discovery": catalog.discovery_status(),
             "tiers": catalog.tiers,
@@ -288,7 +292,10 @@ def create_app(settings: Settings, *, host: str = DEFAULT_HOST, port: int = DEFA
         refresh: bool = False,
     ) -> dict[str, Any]:
         if refresh:
-            await catalog.refresh(live_settings(), force=True)
+            res = await catalog.refresh(live_settings(), force=True)
+            c = runtime.context
+            if c is not None:
+                await c.bus.publish({"type": "catalog.refreshed", "providers": {k: len(v.models) for k, v in res.items()}})
         snap = catalog.snapshot(include_retired=include_retired, modality=modality)
         if include_snapshots:
             snap["models"] = {
@@ -311,14 +318,46 @@ def create_app(settings: Settings, *, host: str = DEFAULT_HOST, port: int = DEFA
             health = await asyncio.to_thread(health_by_provider, live_settings())
             snap["providers"] = {name: {**(p or {}), "configured": SLOT_OF.get(name, name) in enabled, "health": health.get(name)}
                                  for name, p in snap["providers"].items()}
+        from ..config.pass_channel import describe_pass, is_pass_usable, pass_synthetic_models
+
+        eff_s = live_settings()
+        pass_text = is_pass_usable(eff_s, "text")
+        pass_img = is_pass_usable(eff_s, "image")
+        if isinstance(snap.get("models"), dict) and (pass_text or pass_img):
+            synth = pass_synthetic_models(eff_s)
+            for mod_key, active_mod in (("text", pass_text), ("image", pass_img)):
+                if not active_mod or (modality is not None and modality != mod_key):
+                    continue
+                cur_list = list(snap["models"].get(mod_key) or [])
+                existing_ids = {m.get("id") for m in cur_list if isinstance(m, dict)}
+                # Mark openrouter rows already present as callable via pass
+                for row in cur_list:
+                    if isinstance(row, dict) and row.get("provider") == "openrouter":
+                        row["via_pass"] = True
+                # Ensure default pass models exist even before live discovery
+                extra = [s for s in synth.get(mod_key, []) if s["id"] not in existing_ids]
+                if extra:
+                    snap["models"][mod_key] = extra + cur_list
+                else:
+                    snap["models"][mod_key] = cur_list
+        snap["pass"] = describe_pass(eff_s, eff_s, _read_overlay())
         return snap
 
     @app.get("/api/calls")
-    async def calls(limit: int = Query(50, le=500), tool: Optional[str] = None, since: Optional[float] = None) -> list[dict[str, Any]]:
+    async def calls(
+        limit: int = Query(50, le=500),
+        tool: Optional[str] = None,
+        since: Optional[float] = None,
+        before: Optional[float] = None,
+        status: Optional[str] = None,
+        q: Optional[str] = None,
+        compact: bool = False,
+    ) -> list[dict[str, Any]]:
         """Ledger rows, newest first; ``tool`` may list several. Each row names
-        the works it produced (``artifact_ids``)."""
+        the works it produced (``artifact_ids``). ``compact=true`` drops heavy
+        ``args``/``result`` payloads and returns short previews for fast listing."""
         store = ctx().store
-        rows = await store.calls(limit=limit, tool=tool, since=since)
+        rows = await store.calls(limit=limit, tool=tool, since=since, before=before, status=status, q=q, compact=compact)
         made = await store.artifact_ids_by_call([r["id"] for r in rows])
         for r in rows:
             r["artifact_ids"] = made.get(r["id"], [])
@@ -326,14 +365,36 @@ def create_app(settings: Settings, *, host: str = DEFAULT_HOST, port: int = DEFA
 
     @app.get("/api/calls/{call_id}")
     async def call(call_id: str) -> dict[str, Any]:
+        store = ctx().store
+        row = await store.call(call_id)
+        if not row:
+            raise HTTPException(404, "call not found")
+        made = await store.artifact_ids_by_call([row["id"]])
+        row["artifact_ids"] = made.get(row["id"], [])
+        return row
+
+    @app.post("/api/calls/{call_id}/continue-chat")
+    async def call_continue_chat(call_id: str) -> dict[str, Any]:
+        """Create a chat conversation seeded with a recorded text call's prompt and reply."""
         row = await ctx().store.call(call_id)
         if not row:
             raise HTTPException(404, "call not found")
-        return row
+        try:
+            return await chat().create_from_call(row)
+        except Exception as e:
+            raise _chat_error(e)
 
     @app.get("/api/costs")
-    async def costs(days: int = Query(30, ge=1, le=365)) -> dict[str, Any]:
-        return await ctx().store.cost_summary(days=days)
+    async def costs(
+        days: Optional[int] = Query(None, ge=1, le=3650),
+        period: Optional[str] = None,
+        start: Optional[str] = None,
+        end: Optional[str] = None,
+    ) -> dict[str, Any]:
+        try:
+            return await ctx().store.cost_summary(days=days, period=period, start_date=start, end_date=end)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
 
     @app.get("/api/conversations")
     async def conversations(limit: int = Query(50, le=500), kind: Optional[str] = None) -> list[dict[str, Any]]:
@@ -527,7 +588,7 @@ def create_app(settings: Settings, *, host: str = DEFAULT_HOST, port: int = DEFA
         from ..harness import RunSpec
 
         c = ctx()
-        allowed = {"prompt", "model", "harness", "cwd", "title", "yolo", "search", "max_turns", "resume_run_id", "dispatcher", "system_append", "auth"}
+        allowed = {"prompt", "model", "harness", "cwd", "title", "yolo", "search", "max_turns", "resume_run_id", "dispatcher", "system_append", "auth", "effort"}
         bad = set(body) - allowed
         if bad:
             raise HTTPException(400, f"unknown fields: {sorted(bad)}")
@@ -1090,9 +1151,144 @@ def create_app(settings: Settings, *, host: str = DEFAULT_HOST, port: int = DEFA
             key = getattr(cfg, "api_key", "") if cfg else ""
         return await US.test_key(slot, key, live_settings())
 
-    # ------------------------------------------------------------ outside programs (1.3-M4)
+    # ------------------------------------------------------------ OmniAPI Pass (1.5-M4)
+    def _pass_active(s: Any) -> bool:
+        from ..config.pass_channel import is_pass_usable
+
+        return bool(is_pass_usable(s, "text") or is_pass_usable(s, "image") or is_pass_usable(s, "video"))
+
+    @app.post("/api/pass/verify")
+    async def pass_verify(body: dict[str, Any]) -> dict[str, Any]:
+        """Free read-only verification of an OmniAPI Pass invite code."""
+        from ..config.pass_channel import normalize_code, verify_pass
+
+        _check_fields(body, {"code", "base_url"})
+        code = normalize_code(body.get("code"))
+        base_url = str(body.get("base_url") or "").strip() or live_settings().omni_pass.base_url
+        return await verify_pass(code, base_url, save_cache=False)
+
+    @app.post("/api/pass/activate")
+    async def pass_activate(body: dict[str, Any]) -> dict[str, Any]:
+        """Verify and save an OmniAPI Pass invite code, applying it immediately without restart."""
+        from ..config import user_settings as US
+        from ..config.pass_channel import normalize_code, verify_pass
+        from ..layout import env_file
+
+        _check_fields(body, {"code", "base_url", "force"})
+        code = normalize_code(body.get("code"))
+        raw_url = str(body.get("base_url") or "").strip()
+        base_url = raw_url or live_settings().omni_pass.base_url
+        force = bool(body.get("force", False))
+
+        verification = await verify_pass(code, base_url, save_cache=True)
+        if not verification.get("ok") and not (force and verification.get("reason") in ("network", "timeout")):
+            raise HTTPException(400, verification.get("message") or "邀請碼驗證未通過")
+        if verification.get("status") in ("invalid", "expired", "revoked"):
+            raise HTTPException(400, verification.get("message") or "這組邀請碼無法使用")
+
+        patch_pass: dict[str, Any] = {"code": code, "enabled": True}
+        if raw_url:
+            patch_pass["base_url"] = raw_url
+
+        async with settings_lock:
+            overlay = _read_overlay()
+            try:
+                new_overlay, changed = US.apply_patch(overlay, {"pass": patch_pass})
+                effective, _ = US.build_settings(new_overlay, env_file=env_file())
+            except US.SettingsError as e:
+                raise _settings_error(e)
+            await asyncio.to_thread(US.write_overlay, new_overlay)
+            await runtime.apply_settings(effective)
+            mcp_server.settings = runtime.context.settings if runtime.context else effective
+            view = _settings_view(new_overlay)
+            await ctx().bus.publish({"type": "pass.updated", "pass": view["pass"]})
+            await ctx().bus.publish({"type": "settings.changed", "changed": changed or ["pass.code"], "providers": []})
+            logger.info("OmniAPI Pass activated (code=***%s)", code[-4:] if len(code) >= 4 else "")
+        return {"ok": True, "verification": verification, "pass": view["pass"], "settings": view}
+
+    @app.post("/api/pass/refresh")
+    async def pass_refresh() -> dict[str, Any]:
+        """Re-query the Pass relay for the currently active invite code's balance and status."""
+        from ..config.pass_channel import normalize_code, verify_pass
+
+        cfg = live_settings().omni_pass
+        code = normalize_code(cfg.code)
+        if not code:
+            raise HTTPException(400, "目前尚未啟用試玩邀請碼")
+        verification = await verify_pass(code, cfg.base_url, save_cache=True)
+        view = _settings_view(_read_overlay())
+        await ctx().bus.publish({"type": "pass.updated", "pass": view["pass"]})
+        return {"ok": bool(verification.get("ok")), "verification": verification, "pass": view["pass"]}
+
+    @app.patch("/api/pass")
+    async def pass_patch(body: dict[str, Any]) -> dict[str, Any]:
+        """Pause/resume OmniAPI Pass or update its relay endpoint."""
+        from ..config import user_settings as US
+        from ..layout import env_file
+
+        _check_fields(body, {"enabled", "base_url"})
+        if not body:
+            raise HTTPException(400, "nothing to update")
+        async with settings_lock:
+            overlay = _read_overlay()
+            try:
+                new_overlay, changed = US.apply_patch(overlay, {"pass": body})
+                effective, _ = US.build_settings(new_overlay, env_file=env_file())
+            except US.SettingsError as e:
+                raise _settings_error(e)
+            if changed:
+                await asyncio.to_thread(US.write_overlay, new_overlay)
+                await runtime.apply_settings(effective)
+                mcp_server.settings = runtime.context.settings if runtime.context else effective
+            view = _settings_view(new_overlay)
+            await ctx().bus.publish({"type": "pass.updated", "pass": view["pass"]})
+            if changed:
+                await ctx().bus.publish({"type": "settings.changed", "changed": changed, "providers": []})
+        return {"ok": True, "pass": view["pass"], "settings": view}
+
+    @app.delete("/api/pass")
+    async def pass_delete() -> dict[str, Any]:
+        """Remove the stored OmniAPI Pass invite code and return to pure BYOK."""
+        from ..config import user_settings as US
+        from ..config.pass_channel import clear_cached_state, normalize_code
+        from ..layout import env_file
+
+        async with settings_lock:
+            cur_cfg = live_settings().omni_pass
+            cur_code = normalize_code(cur_cfg.code)
+            overlay = _read_overlay()
+            try:
+                # Set code="" so it also overrides any env-provided code cleanly
+                new_overlay, changed = US.apply_patch(overlay, {"pass": {"code": "", "enabled": False}})
+                effective, _ = US.build_settings(new_overlay, env_file=env_file())
+            except US.SettingsError as e:
+                raise _settings_error(e)
+            if cur_code:
+                clear_cached_state(cur_code, cur_cfg.base_url)
+            await asyncio.to_thread(US.write_overlay, new_overlay)
+            await runtime.apply_settings(effective)
+            mcp_server.settings = runtime.context.settings if runtime.context else effective
+            view = _settings_view(new_overlay)
+            await ctx().bus.publish({"type": "pass.updated", "pass": view["pass"]})
+            await ctx().bus.publish({"type": "settings.changed", "changed": changed or ["pass.code"], "providers": []})
+            logger.info("OmniAPI Pass removed")
+        return {"ok": True, "pass": view["pass"], "settings": view}
+
+    # ------------------------------------------------------------ outside programs (1.3-M4 / 1.5-M3.5)
+    from ..utils.tool_installer import ToolInstaller
+
     tools_cache: dict[str, Any] = {}
     tools_lock = asyncio.Lock()
+
+    async def _invalidate_tools_cache(_tool_id: str) -> None:
+        async with tools_lock:
+            tools_cache.pop("result", None)
+
+    tool_installer = ToolInstaller(
+        get_bus=lambda: getattr(runtime.context, "bus", None),
+        on_complete=_invalidate_tools_cache,
+    )
+    app.state.tool_installer = tool_installer
 
     @app.get("/api/tools")
     async def external_tools(refresh: bool = False) -> dict[str, Any]:
@@ -1106,6 +1302,32 @@ def create_app(settings: Settings, *, host: str = DEFAULT_HOST, port: int = DEFA
             if refresh or "result" not in tools_cache:
                 tools_cache["result"] = await asyncio.to_thread(detect, live_settings())
             return tools_cache["result"]
+
+    @app.get("/api/tools/install-status")
+    async def tools_install_status() -> dict[str, Any]:
+        """Current or most recent one-click installation status per tool."""
+        return {"jobs": app.state.tool_installer.status()}
+
+    @app.post("/api/tools/sync-path")
+    async def tools_sync_path() -> dict[str, Any]:
+        """Merge registry PATH and OMNIAPI_HOME/bin into this process and refresh ``/api/tools``."""
+        from ..utils.external_tools import detect
+        from ..utils.tool_installer import sync_process_path
+
+        await asyncio.to_thread(sync_process_path)
+        async with tools_lock:
+            tools_cache["result"] = await asyncio.to_thread(detect, live_settings())
+            return tools_cache["result"]
+
+    @app.post("/api/tools/{tool_id}/install")
+    async def tools_install(tool_id: str) -> dict[str, Any]:
+        """Start one-click installation for ``tool_id`` (409 when offline or already running)."""
+        from ..utils.tool_installer import ToolInstallError
+
+        try:
+            return await app.state.tool_installer.start_install(tool_id, settings=live_settings())
+        except ToolInstallError as e:
+            raise HTTPException(e.status, {"reason": e.reason, "message": str(e)})
 
     # ------------------------------------------------------------ Claude Code's MCP entry (1.3-M4)
     @app.get("/api/claude-mcp")
@@ -1135,6 +1357,50 @@ def create_app(settings: Settings, *, host: str = DEFAULT_HOST, port: int = DEFA
             c = runtime.context
             if c is not None:
                 await c.bus.publish({"type": "claude_mcp.changed", "state": res["state"]})
+                await c.bus.publish({"type": "mcp_clients.changed", "client": "claude_code", "state": res["state"]})
+        return res
+
+    # ------------------------------------------------------------ Multi-client MCP hub
+    @app.get("/api/mcp-clients")
+    async def mcp_clients_list() -> dict[str, Any]:
+        """Auto-detect installed MCP clients (Antigravity, Claude Code, Cursor,
+        Windsurf, Codex CLI, Gemini CLI, VS Code) and return their connection
+        states plus universal copyable HTTP/stdio snippets."""
+        from ..config import mcp_clients
+
+        return await asyncio.to_thread(mcp_clients.list_all, host, port)
+
+    @app.post("/api/mcp-clients/connect-detected")
+    async def mcp_clients_connect_detected() -> dict[str, Any]:
+        """Connect every detected client currently missing or pointing elsewhere."""
+        from ..config import mcp_clients
+
+        res = await asyncio.to_thread(mcp_clients.apply_all_detected, host, port)
+        if res.get("changed_count"):
+            logger.info("MCP entries written for %s", ", ".join(res["changed_ids"]))
+            c = runtime.context
+            if c is not None:
+                await c.bus.publish({"type": "mcp_clients.changed", "changed_ids": res["changed_ids"]})
+                if "claude_code" in res["changed_ids"]:
+                    await c.bus.publish({"type": "claude_mcp.changed", "state": "connected"})
+        return res
+
+    @app.post("/api/mcp-clients/{client_id}")
+    async def mcp_clients_connect_one(client_id: str) -> dict[str, Any]:
+        """Connect a single detected MCP client by id."""
+        from ..config import mcp_clients
+
+        try:
+            res = await asyncio.to_thread(mcp_clients.apply_client, client_id, host, port)
+        except mcp_clients.McpClientError as e:
+            raise HTTPException(e.status, {"reason": e.reason, "message": str(e)})
+        if res.get("changed"):
+            logger.info("MCP entry for %s written to %s (backup: %s)", client_id, res["path"], res.get("backed_up"))
+            c = runtime.context
+            if c is not None:
+                await c.bus.publish({"type": "mcp_clients.changed", "client": client_id, "state": res["state"]})
+                if client_id == "claude_code":
+                    await c.bus.publish({"type": "claude_mcp.changed", "state": res["state"]})
         return res
 
     # ------------------------------------------------------------ desktop app: start at logon
@@ -1247,9 +1513,14 @@ def create_app(settings: Settings, *, host: str = DEFAULT_HOST, port: int = DEFA
             from fastapi.responses import FileResponse
 
             candidate = gui_dist / path
-            if path and candidate.is_file() and candidate.resolve().is_relative_to(gui_dist.resolve()):
+            if path and candidate.is_file() and candidate.resolve().is_relative_to(gui_dist.resolve()) and candidate.resolve() != index_html.resolve():
                 return FileResponse(str(candidate))
-            return FileResponse(str(index_html), media_type="text/html")
+            # Never let Chromium/WebView2 heuristically cache index.html across app upgrades
+            return FileResponse(
+                str(index_html),
+                media_type="text/html",
+                headers={"Cache-Control": "no-cache, no-store, must-revalidate"},
+            )
 
     else:
 

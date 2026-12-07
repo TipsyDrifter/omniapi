@@ -44,7 +44,10 @@ def provider_configured(settings: Any, provider: str) -> bool:
 
 async def _image_models(ctx: Any) -> set[str]:
     await ctx.image_generation_tool.ensure_providers_registered()
-    return set(ctx.image_generation_tool.provider_registry.get_supported_models())
+    out = set(ctx.image_generation_tool.provider_registry.get_supported_models())
+    if hasattr(ctx.image_generation_tool, "get_pass_supported_models"):
+        out |= set(ctx.image_generation_tool.get_pass_supported_models())
+    return out
 
 
 async def _speech_models(ctx: Any) -> set[str]:
@@ -62,13 +65,17 @@ async def _transcript_models(ctx: Any) -> set[str]:
 
 async def _video_models(ctx: Any) -> set[str]:
     """1.4-M3: every video model on OpenRouter's roster that makes video and is
-    not closed, once the OpenRouter key is set (the roster is only listed then);
+    not closed, once the OpenRouter key is set (or OmniAPI Pass unlocks video);
     1.4-M5: Gemini Omni (a curated Google video row) once the Google key is set."""
+    from ..config.pass_channel import is_pass_usable
+
+    pass_video = is_pass_usable(ctx.settings, "video")
     out: set[str] = set()
     for e in catalog.models(modality="video"):
         route = e.video_route
-        if route and e.implemented and e.online is not False and provider_configured(ctx.settings, route):
-            out.add(e.id)
+        if route and e.implemented and e.online is not False:
+            if provider_configured(ctx.settings, route) or (route == "openrouter" and pass_video):
+                out.add(e.id)
     return out
 
 
@@ -108,10 +115,16 @@ async def models_for(ctx: Any, kind: str) -> list[dict[str, Any]]:
     * ``retired``         — (video) the vendor closed it; listed so it is not a mystery where it went
     """
     can_call = await callable_models(ctx, kind)
+    from ..config.pass_channel import is_pass_usable, pass_synthetic_models
+
+    pass_img = kind == "image" and is_pass_usable(ctx.settings, "image")
+    pass_vid = kind == "video" and is_pass_usable(ctx.settings, "video")
     out = []
+    seen_ids: set[str] = set()
     # a closed video model stays on the list (struck out on the page) rather than vanishing
     for entry in catalog.models(modality=MODALITY[kind], include_retired=kind == "video"):
         row = entry.to_dict()
+        seen_ids.add(entry.id)
         reason: Optional[dict[str, Any]] = None
         if entry.via_openrouter_image and not entry.implemented:
             reason = {"reason": "not_implemented"}  # SVG-only, or nobody serves it: not even the sandbox offers it
@@ -124,16 +137,25 @@ async def models_for(ctx: Any, kind: str) -> list[dict[str, Any]]:
         elif _sandbox():
             pass  # stand-in generators answer for every model
         elif offline():
-            reason = {"reason": "offline"}
+            if entry.id in can_call and (pass_img or pass_vid):
+                row["via_pass"] = True
+            else:
+                reason = {"reason": "offline"}
         elif entry.id not in can_call:
             if not entry.implemented or provider_configured(ctx.settings, entry.provider):
                 reason = {"reason": "not_implemented"}
             else:
                 reason = {"reason": "missing_key", "env": _PROVIDER_KEY.get(entry.provider, ("", None))[1]}
+        elif (pass_img and entry.provider == "openrouter") or (pass_vid and entry.video_route == "openrouter"):
+            row["via_pass"] = True
         row["available"] = reason is None
         if reason:
             row["unavailable"] = reason
         out.append(row)
+    if pass_img:
+        for synth in pass_synthetic_models(ctx.settings).get("image") or []:
+            if synth["id"] not in seen_ids:
+                out.insert(0, {**synth, "available": True})
     return out
 
 
@@ -232,10 +254,12 @@ def video_extras(ctx: Any) -> dict[str, Any]:
 def _default_model(ctx: Any, kind: str, models: list[dict[str, Any]]) -> Optional[str]:
     """The configured default (settings.json / env), then the tool's own,
     when usable; else the first usable one."""
+    from ..config.pass_channel import resolve_pass_image_model
     from ..config.user_settings import default_model
 
     usable = [m["id"] for m in models if m["available"]]
-    candidates = [default_model(ctx.settings, kind), _TOOL_DEFAULT[kind](ctx)]
+    pass_pref = resolve_pass_image_model(None, ctx.settings) if kind == "image" else None
+    candidates = [pass_pref, default_model(ctx.settings, kind), _TOOL_DEFAULT[kind](ctx)]
     for preferred in candidates:
         if preferred and preferred in usable:
             return preferred

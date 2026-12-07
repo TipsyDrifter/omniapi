@@ -124,6 +124,9 @@ ENDPOINTS = {
     # Explicit opt-in to pay-per-token API billing (RunSpec.auth == "api").
     "anthropic-api": {"base_url": None},
     "deepseek": {"base_url": "https://api.deepseek.com/anthropic"},
+    "minimax": {"base_url": "https://api.minimax.io/anthropic"},
+    "moonshot": {"base_url": "https://api.moonshot.ai/anthropic"},
+    "zai": {"base_url": "https://api.z.ai/api/anthropic", "bearer": True},
     # OpenRouter: bearer token via ANTHROPIC_AUTH_TOKEN, ANTHROPIC_API_KEY must be
     # explicitly empty, and model discovery lets vendor/model ids through.
     "openrouter": {"base_url": "https://openrouter.ai/api", "bearer": True, "extra_env": {"CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY": "1"}},
@@ -190,6 +193,8 @@ class ClaudeHarness(HarnessAdapter):
             else:
                 env["ANTHROPIC_API_KEY"] = key
         env.update(ep.get("extra_env") or {})
+        if spec.effort:
+            env["CLAUDE_CODE_EFFORT_LEVEL"] = spec.effort
 
         allowed = ["Bash", "WebFetch"]
         disallowed: list[str] = []

@@ -77,6 +77,9 @@ w desktop/src-tauri/nsis-hooks.nsh '; installer hooks (1.3-M6)
 !macroend'
 w desktop/config/shell.installed.json '{"comment": "installed default", "port": 7788}'
 w gui/src/styles/a.css '/* 1.3-M3 斷點 */ .x { color: red; }'
+w worker/README.md "# OmniAPI Pass Worker"
+w worker/src/index.mjs "export default { fetch() { return new Response('ok'); } };"
+w worker/wrangler.toml "name = 'local-secret-kv-id'"
 commit "clean"
 
 echo "▸ 乾淨內容"
@@ -88,7 +91,8 @@ bad=0
 [[ -f "$T/out1/README.md" && -f "$T/out1/mcp/.env.example" && -f "$T/out1/scripts/mirror-publish.sh" ]] || bad=1
 [[ ! -e "$T/out1/docs" && ! -e "$T/out1/prototypes" && ! -e "$T/out1/mcp/CLAUDE.md" ]] || bad=1
 [[ -f "$T/out1/desktop/src-tauri/src/tray.rs" && -f "$T/out1/desktop/ui/index.html" ]] || bad=1
-expect "白名單在（含 desktop/）、docs/prototypes/mcp/CLAUDE.md 不在" "$bad"
+[[ -f "$T/out1/worker/src/index.mjs" && ! -e "$T/out1/worker/wrangler.toml" ]] || bad=1
+expect "白名單在（含 desktop/、worker/）、docs/prototypes/mcp/CLAUDE.md/worker/wrangler.toml 不在" "$bad"
 expect "安全網 3 掃到桌面殼的檔（tray.rs、ui、nsh、json、css 共 6 個）" "$(has '安全網 3（畫面文字的內部編號）：通過（掃了 6 個檔）' && echo 0 || echo 1)"
 
 run_case "--export-to 目標不是空的就拒絕" nz --export-to "$T/out1"

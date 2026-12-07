@@ -5,6 +5,7 @@
 *-key.json
 *-service-account.json
 service-account-*.json
+worker/wrangler.toml
 
 # --- python ---
 __pycache__/
@@ -35,9 +36,8 @@ archive/
 .DS_Store
 Thumbs.db
 desktop.ini
-.sync/
-docs/research/.done-*
-docs/research/.dsk-*
+.agents/bus/
+.agents/worktrees/
 
 # headless-chrome scratch profiles left by design agents
 prototypes/**/.chrome-tmp/

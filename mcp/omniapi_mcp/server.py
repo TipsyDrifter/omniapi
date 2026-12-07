@@ -75,26 +75,23 @@ def parse_arguments() -> argparse.Namespace:
     """Parse command line arguments."""
     parser = argparse.ArgumentParser(
         description=(
-            "OmniAPI MCP Server - Generate and edit images using multiple AI models "
-            "(OpenAI, Gemini, etc.)"
+            "OmniAPI MCP Server — unified local gateway for image, speech, music, "
+            "transcription, video, text/chat, and headless agent runs."
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
-  # Run with default stdio transport for Claude Desktop
+  # Run with default stdio transport (Claude Desktop / stdio clients)
   python -m omniapi_mcp.server
 
-  # Daemon (MCP + REST + WebSocket + GUI on one port) — preferred for Claude Code
+  # Daemon (MCP + REST + WebSocket + GUI on one port) — preferred for Antigravity, Claude Code, Cursor, etc.
   omni serve
 
-  # Bare MCP over HTTP (no REST/GUI)
+  # Bare MCP over Streamable HTTP (no REST/GUI)
   python -m omniapi_mcp.server --transport streamable-http --port 3001
 
   # Run with custom config and debug logging
   python -m omniapi_mcp.server --config /path/to/config.env --log-level DEBUG
-
-  # Run with SSE transport
-  python -m omniapi_mcp.server --transport sse --port 8080
         """,
     )
 
@@ -357,6 +354,7 @@ async def run_agent(
     resume_run_id: Optional[str] = Field(default=None, description="Continue this earlier run's session; task becomes the follow-up message."),
     dispatcher: Optional[str] = Field(default=None, description="Who dispatched (e.g. the Claude Code conversation title) — shown on the board."),
     billing: Optional[str] = Field(default=None, description="Claude models only: 'subscription' (default — the user's Claude login, no per-token cost) or 'api' (pay-per-token Anthropic API key; only when the user explicitly asks)."),
+    effort: Optional[str] = Field(default=None, description="Optional reasoning effort level (low | medium | high | xhigh | max) for models and harnesses that support reasoning effort."),
 ) -> dict[str, Any]:
     """Start an agent run and return its ticket."""
     server_ctx = get_server_context(mcp.get_context())
@@ -375,6 +373,7 @@ async def run_agent(
             resume_run_id=resume_run_id,
             dispatcher=dispatcher,
             auth=billing,
+            effort=effort,
         )
         ticket = await server_ctx.runs.start(spec)
         ticket["message"] = (
@@ -739,8 +738,10 @@ _IMAGE_BACKGROUND_DESCRIPTION = (
 @mcp.tool(
     title="Generate Image",
     description=(
-        "Generate images using multiple AI models from text descriptions. "
-        "Use list_available_models first to see which models are currently available."
+        "Generate an image from a text prompt via OpenAI gpt-image, Google Nano "
+        "Banana, or OpenRouter image models, save it locally, and register it on "
+        "the OmniAPI Works wall (/works). Call list_available_models(modality='image') "
+        "to inspect online models, pricing, and supported parameters."
     ),
 )
 async def generate_image(
@@ -1064,10 +1065,11 @@ async def transcribe_audio(
 @mcp.tool(
     title="Complete Text",
     description=(
-        "Generate a text/chat completion with any configured text model: OpenAI "
-        "(GPT-6 / GPT-5.x), Anthropic (Claude), Google (Gemini), DeepSeek, or the "
-        "OpenRouter long tail. Accepts tier aliases cheap / standard / strong. "
-        "Give a prompt plus an optional system message, or a full messages list."
+        "Single-call text completion with any configured text model: OpenAI "
+        "(GPT-6 / GPT-5.x), Anthropic (Claude), Google (Gemini), DeepSeek, or "
+        "OpenRouter. Accepts tier aliases cheap / standard / strong. Logged in "
+        "the /costs call inspector without creating a persistent /chat thread "
+        "(use chat for multi-turn threads, or run_agent to edit files in a folder)."
     ),
 )
 async def complete_text(
@@ -2287,8 +2289,8 @@ def _video_limit(est: dict[str, Any], allowed: Optional[float], limit: Optional[
         "'video_params' (durations, resolutions, aspect_ratios, frames, audio). "
         "'rank' is the model's best position on an Artificial Analysis leaderboard "
         "for its kind: 1 is the top, so a LOWER number means MORE popular; absent means unknown, "
-        "not last; it is a snapshot shipped with the release, and the list is not "
-        "sorted by it. 'popularity' gives every leaderboard position; 'rank_badge' "
+        "not last; snapshots refresh automatically from the remote catalog when online, "
+        "and the list is not sorted by it. 'popularity' gives every leaderboard position; 'rank_badge' "
         "names the board and score behind 'rank' when that match is certain. "
         "Filter with modality='text' etc."
     ),

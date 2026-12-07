@@ -176,8 +176,27 @@ export const GOOGLE_RATIOS = ["1:1", "3:2", "2:3", "4:3", "3:4", "4:5", "5:4", "
 export function imageCaps(opts: GenOptions | null, m: GenModel | null): ImageCaps {
   // 1.4-M2：OpenRouter 的模型自己宣告收哪些參數（第三種形狀：依模型出選項）
   if (m?.provider === "openrouter" && m.image_params) {
-    const ip = m.image_params;
-    return { provider: "openrouter", sizes: [], qualities: ip.qualities, formats: ip.output_formats, max_images: Math.max(1, Math.min(4, ip.max_n)), supports_background: false, or: ip };
+    const ip: OrImageParams = {
+      ...m.image_params,
+      resolutions: m.image_params.resolutions ?? [],
+      qualities: m.image_params.qualities ?? [],
+      aspect_ratios: m.image_params.aspect_ratios ?? [],
+      output_formats: m.image_params.output_formats ?? [],
+      backgrounds: m.image_params.backgrounds ?? [],
+      seed: m.image_params.seed ?? false,
+      max_n: m.image_params.max_n ?? 1,
+      min_references: m.image_params.min_references ?? 0,
+      max_references: m.image_params.max_references ?? 0,
+    };
+    return {
+      provider: "openrouter",
+      sizes: [],
+      qualities: ip.qualities,
+      formats: ip.output_formats,
+      max_images: Math.max(1, Math.min(4, ip.max_n)),
+      supports_background: false,
+      or: ip,
+    };
   }
   const c = m && opts ? opts.kinds.image.capabilities?.[m.id] : undefined;
   // 後端的 capabilities 用設定檔的鍵名（Google 那家叫 "gemini"），模型目錄叫 "google"：統一成 "google"，
@@ -234,11 +253,14 @@ const put = (o: Record<string, unknown>, k: string, v: unknown) => {
 /** OpenRouter 模型實際會用的解析度／比例／品質：草稿的值這個模型收就用，不收就用它的預設
    （解析度與品質取名單第一個——通常最便宜；比例 1:1，沒有就第一個）。null＝這個模型沒有這個參數 */
 export function orPick(d: ImageDraft, ip: OrImageParams): { res: string | null; ratio: string | null; quality: string | null } {
+  const resList = ip.resolutions ?? [];
+  const ratioList = ip.aspect_ratios ?? [];
+  const qualList = ip.qualities ?? [];
   const pick = (want: string, list: string[], dflt: string | undefined) => (!list.length ? null : list.includes(want) ? want : dflt ?? list[0]);
   return {
-    res: pick(d.image_size, ip.resolutions, ip.resolutions.includes("1K") ? "1K" : undefined),
-    ratio: pick(d.aspect_ratio, ip.aspect_ratios, ip.aspect_ratios.includes("1:1") ? "1:1" : undefined),
-    quality: pick(d.quality, ip.qualities, ip.qualities.find((q) => q !== "auto")),
+    res: pick(d.image_size, resList, resList.includes("1K") ? "1K" : undefined),
+    ratio: pick(d.aspect_ratio, ratioList, ratioList.includes("1:1") ? "1:1" : undefined),
+    quality: pick(d.quality, qualList, qualList.find((q) => q !== "auto")),
   };
 }
 

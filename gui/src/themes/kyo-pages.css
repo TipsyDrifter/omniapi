@@ -1,0 +1,1633 @@
+/* =====================================================================
+   風格二：京・霜月（kyo）全站分頁獨立設計語言
+   靈魂意象：京都町家書齋裡的和裝文庫本、尺牘書簡與画帖圖錄
+   結構特徵：
+   · 通透同一張白練和紙／宵墨漆底，靠細絹直線、充裕留白與置中書頁欄寬呼吸
+   · 明朝體寬字距章題，當前位置以錆青磁／熟柿圓點指引，金額以熟柿色題寫
+   · 零木刻粗黑方章、零 2px 鐵籠框、零圓角浮卡
+   ===================================================================== */
+
+/* =====================================================================
+   一、外殼：頂欄、和裝束帶（.kyo-obi）、狀態列與行動端分頁列
+   ===================================================================== */
+
+html[data-style="kyo"] {
+  --top-h: 92px;
+}
+@media (max-width: 1179px) {
+  html[data-style="kyo"] {
+    --top-h: 78px;
+  }
+}
+@media (max-width: 759px) {
+  html[data-style="kyo"] {
+    --top-h: 56px;
+    --fs-sec: 22px;
+  }
+}
+
+[data-style="kyo"] .top {
+  height: var(--top-h);
+  grid-template-rows: 64px 28px;
+  border-bottom: 0;
+  padding-top: 2px;
+}
+@media (max-width: 1179px) {
+  [data-style="kyo"] .top {
+    grid-template-rows: 54px 24px;
+  }
+}
+@media (max-width: 759px) {
+  [data-style="kyo"] .top {
+    grid-template-rows: 1fr;
+    border-bottom: 1px solid var(--ink-25);
+    padding-top: 0;
+  }
+}
+
+[data-style="kyo"] .logo {
+  font-family: var(--font-display);
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  display: inline-flex;
+  align-items: baseline;
+}
+[data-style="kyo"] .logo .ovp::after {
+  content: "";
+  position: static;
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--kaki-dot);
+  transform: translateY(-5px);
+  margin: 0 5px 0 3px;
+  mix-blend-mode: normal;
+}
+[data-style="kyo"] .logo small {
+  font-family: var(--font-display);
+  font-weight: 500;
+  font-size: 12px;
+  letter-spacing: 0.24em;
+  color: var(--accent-calm);
+  padding-left: 12px;
+  border-left: 1px solid var(--ink-25);
+  margin-left: 4px;
+  top: -1px;
+}
+
+[data-style="kyo"] .top nav {
+  justify-content: center;
+  gap: 16px;
+}
+@media (max-width: 1439px) {
+  [data-style="kyo"] .top nav {
+    gap: 8px;
+  }
+}
+@media (max-width: 1179px) {
+  [data-style="kyo"] .top nav {
+    gap: 4px;
+  }
+}
+[data-style="kyo"] .top nav .navsep {
+  height: 14px;
+  opacity: 0.6;
+}
+[data-style="kyo"] .top nav a {
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  color: var(--ink-70);
+  padding: 6px 6px;
+}
+[data-style="kyo"] .top nav a:not([aria-current]):hover {
+  color: var(--ink);
+  box-shadow: none;
+}
+[data-style="kyo"] .top nav a[aria-current] {
+  color: var(--ink);
+  font-weight: 700;
+  box-shadow: none;
+}
+[data-style="kyo"] .top nav a[aria-current]::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -2px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--seiji-dot);
+  transform: translateX(-50%);
+}
+[data-style="kyo"] .navct {
+  border-width: 1px;
+  border-color: var(--ink-45);
+  font-size: 11px;
+  padding: 0 5px;
+}
+[data-style="kyo"] .navct.new {
+  background: var(--seal-bg);
+  color: var(--seal-fg);
+  border-color: var(--seal-bg);
+}
+
+/* 和裝本束帶 */
+[data-style="kyo"] .kyo-obi {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  align-self: center;
+  padding-bottom: 4px;
+}
+@media (max-width: 759px) {
+  [data-style="kyo"] .kyo-obi {
+    display: none;
+  }
+}
+[data-style="kyo"] .kyo-obi .line {
+  flex: 1;
+  height: 1px;
+  background: var(--ink-25);
+}
+[data-style="kyo"] .kyo-obi .pt {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--seiji-dot);
+  flex: none;
+}
+[data-style="kyo"] .kyo-obi .cap {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.22em;
+  color: var(--ink-70);
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+[data-style="kyo"] .foot {
+  border-top: 1px solid var(--ink-25);
+}
+[data-style="kyo"] .tabbar {
+  border-top: 1px solid var(--ink-25);
+}
+[data-style="kyo"] .tabbar b {
+  font-family: var(--font-kai);
+  font-weight: 600;
+  font-size: 14px;
+  letter-spacing: 0.08em;
+}
+[data-style="kyo"] .tabbar [aria-current] {
+  background: transparent;
+  box-shadow: inset 0 2px 0 var(--kaki-dot);
+}
+[data-style="kyo"] html.deep .ctxbar,
+html.deep[data-style="kyo"] .ctxbar {
+  border-bottom: 1px solid var(--ink-25);
+}
+[data-style="kyo"] .ctxbar .back {
+  border: 0;
+  border-bottom: 1px solid var(--ink-45);
+  padding: 2px 4px;
+  font-family: var(--font-kai);
+  font-weight: 600;
+}
+
+/* =====================================================================
+   二、全站共用章題、落款按鈕、輸入箋與選擇器語彙
+   ===================================================================== */
+
+/* 頁面主章題（中文明朝寬字距） */
+[data-style="kyo"] .sechead {
+  align-items: baseline;
+  gap: 14px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--ink-25);
+  margin-bottom: 22px;
+}
+[data-style="kyo"] .sechead > .zh {
+  font-family: var(--font-display);
+  font-size: 23px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  line-height: 1.25;
+  color: var(--ink);
+}
+[data-style="kyo"] .sechead .sub,
+[data-style="kyo"] .sechead .dp-sub {
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  color: var(--ink-70);
+  letter-spacing: 0.03em;
+}
+
+/* 區段小標頭（細絹線＋明朝題記） */
+[data-style="kyo"] .dp-fh,
+[data-style="kyo"] .sx-h,
+[data-style="kyo"] .wk-blk h4,
+[data-style="kyo"] .mk-tray-h,
+[data-style="kyo"] .mf-g h5,
+[data-style="kyo"] .vd-set .sx-sub {
+  border-bottom: 1px solid var(--ink-25);
+  padding-bottom: 6px;
+  margin-bottom: 12px;
+}
+[data-style="kyo"] .dp-fh .zh,
+[data-style="kyo"] .wk-blk h4 .zh,
+[data-style="kyo"] .mk-tray-h b,
+[data-style="kyo"] .mf-g h5,
+[data-style="kyo"] .vd-set .sx-sub b {
+  font-family: var(--font-kai);
+  font-weight: 700;
+  font-size: 15px;
+  letter-spacing: 0.08em;
+  color: var(--ink);
+}
+[data-style="kyo"] .sx-h b {
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+}
+[data-style="kyo"] .sx-h .no {
+  color: var(--accent-calm);
+  letter-spacing: 0.08em;
+}
+
+/* 主動作落款方印（.stamp-btn）與次要書簡鈕（.btn / .mk-mini / .ch-act） */
+[data-style="kyo"] .stamp-btn {
+  background: var(--ink);
+  color: var(--paper);
+  border: 1px solid var(--ink);
+  font-family: var(--font-kai);
+  font-weight: 600;
+  font-size: 13.5px;
+  letter-spacing: 0.14em;
+  padding: 7px 18px;
+}
+[data-style="kyo"] .stamp-btn:hover:not(:disabled):not([aria-disabled="true"]) {
+  opacity: 0.88;
+}
+[data-style="kyo"] .stamp-btn:disabled,
+[data-style="kyo"] .stamp-btn[aria-disabled="true"] {
+  background: transparent;
+  color: var(--ink-45);
+  border: 1px solid var(--ink-25);
+  opacity: 1;
+}
+
+[data-style="kyo"] :is(.btn, .mk-mini, .ch-act, .dp-mini, .ci-close, .ci-cbtn, .cs-act, .pager button) {
+  border-width: 1px;
+  border-color: var(--ink-25);
+  font-family: var(--font-sans);
+  font-weight: 500;
+  font-size: var(--fs-xs);
+  letter-spacing: 0.04em;
+  padding: 4px 11px;
+  background: transparent;
+}
+[data-style="kyo"] :is(.btn, .mk-mini, .ch-act, .dp-mini, .ci-cbtn, .cs-act, .pager button):hover:not(:disabled):not([aria-disabled="true"]) {
+  border-color: var(--ink);
+  background: var(--paper-deep);
+  color: var(--ink);
+}
+[data-style="kyo"] .btn.solid,
+[data-style="kyo"] .cs-act.main {
+  background: var(--ink);
+  color: var(--paper);
+  border-color: var(--ink);
+}
+[data-style="kyo"] .cs-act.danger {
+  background: var(--seal-bg);
+  color: var(--seal-fg);
+  border: 1px solid var(--seal-bg);
+}
+
+/* 單行與多行原稿輸入箋（無 2px 黑鐵籠） */
+[data-style="kyo"] :is(.dp-in, .in, .filters input[type="search"], .filters select, .wk-sel, .ml-bar select) {
+  border: 0;
+  border-bottom: 1px solid var(--ink-45);
+  background: transparent;
+  padding: 6px 4px;
+}
+[data-style="kyo"] :is(.dp-in, .in, .filters input[type="search"], .filters select, .wk-sel, .ml-bar select):focus {
+  border-bottom-color: var(--ink);
+  background: var(--paper-deep);
+}
+[data-style="kyo"] .dp-prompt,
+[data-style="kyo"] .cs-sysin {
+  background: var(--paper-deep);
+  border: 0;
+  border-top: 1px solid var(--ink-25);
+  border-bottom: 1px solid var(--ink-45);
+  padding: 16px 18px;
+  font-family: var(--font-kai);
+  font-size: 15.5px;
+  line-height: 1.82;
+}
+[data-style="kyo"] .dp-prompt:focus,
+[data-style="kyo"] .cs-sysin:focus {
+  border-bottom-color: var(--ink);
+}
+
+/* 切換選項列（.sim / .chips / .mk-seg / .mf-row .wk-chip）：無框底線書籤式 */
+[data-style="kyo"] :is(.sim, .chips, .mk-seg) {
+  gap: 14px;
+}
+[data-style="kyo"] :is(.sim button, .chips button, .mk-seg button, .mf-row .wk-chip) {
+  border: 0;
+  border-bottom: 1.5px solid transparent;
+  background: transparent;
+  padding: 3px 2px 4px;
+  font-family: var(--font-kai);
+  font-weight: 500;
+  font-size: 13.5px;
+  letter-spacing: 0.04em;
+  color: var(--ink-70);
+}
+[data-style="kyo"] .mf-row .wk-chip {
+  font-size: 12.5px;
+}
+[data-style="kyo"] :is(.sim button, .chips button, .mk-seg button, .mf-row .wk-chip):not([aria-pressed="true"]):not(:disabled):hover {
+  color: var(--ink);
+  border-bottom-color: var(--ink-25);
+}
+[data-style="kyo"] :is(.sim button, .chips button, .mk-seg button, .mf-row .wk-chip)[aria-pressed="true"] {
+  color: var(--ink);
+  font-weight: 700;
+  background: transparent;
+  border-bottom: 1.5px solid var(--kaki-dot);
+  padding: 3px 2px 4px;
+}
+[data-style="kyo"] .mk-seg button:disabled {
+  color: var(--ink-45);
+  border-bottom-style: dotted;
+}
+
+/* 提醒框與彈出層細緻化（上下細絹線便箋，嚴禁單側粗色邊） */
+[data-style="kyo"] .warn {
+  border: 0;
+  border-top: 1px solid var(--ink-25);
+  border-bottom: 1px solid var(--ink-25);
+  background: var(--paper-deep);
+  padding: 8px 14px;
+}
+[data-style="kyo"] .warn b {
+  box-shadow: none;
+}
+[data-style="kyo"] :is(.cs-pop, .cd-pop, .gp-mpop, .ch-menu, .sheet, .vd-hover) {
+  border: 1px solid var(--ink-45);
+  background: var(--paper);
+}
+[data-style="kyo"] .kbd {
+  border: 1px solid var(--ink-25);
+  background: var(--paper-deep);
+  font-size: 11px;
+  padding: 0 5px;
+}
+
+/* 共用清單（模型挑選清單）：去外框籠，以細絹線與熟柿圓點標示選中 */
+[data-style="kyo"] :is(.dp-mlist, .mk-mlist, .mk-alist, .pk-list, .gp-mlist, .dp-cands) {
+  border: 0;
+  border-top: 1px solid var(--ink-25);
+  border-bottom: 1px solid var(--ink-25);
+  background: transparent;
+}
+[data-style="kyo"] :is(.dp-mrow, .mk-mrow, .mk-vrow, .mk-arow, .pk-r, .dp-crow) {
+  border-bottom: 1px solid var(--ink-12);
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+[data-style="kyo"] :is(.dp-mrow[aria-selected="true"], .mk-mrow[aria-selected="true"], .mk-vrow[aria-selected="true"], .mk-arow[aria-pressed="true"], .pk-r[aria-selected="true"]) {
+  background: var(--paper-deep);
+  box-shadow: inset 0 1px 0 var(--ink-45), inset 0 -1px 0 var(--ink-45);
+}
+[data-style="kyo"] .dp-vendors button {
+  border: 0;
+  border-bottom: 1.5px solid transparent;
+  padding: 2px 4px;
+  font-weight: 500;
+}
+[data-style="kyo"] .dp-vendors button[aria-pressed="true"] {
+  background: transparent;
+  color: var(--ink);
+  font-weight: 700;
+  border-bottom-color: var(--kaki-dot);
+}
+
+/* =====================================================================
+   三、看板頁（/）與單筆追問頁（/runs/:id）
+   ===================================================================== */
+
+@media (min-width: 1180px) {
+  [data-style="kyo"] .hero,
+  [data-style="kyo"] .runpage {
+    grid-template-columns: 368px minmax(0, 1fr);
+    column-gap: 36px;
+  }
+}
+@media (min-width: 760px) {
+  [data-style="kyo"] .hero > :first-child,
+  [data-style="kyo"] .runpage > .run-l {
+    padding-right: 28px;
+    border-right: 1px solid var(--ink-25);
+  }
+}
+
+[data-style="kyo"] .ticket {
+  background: transparent;
+  color: var(--ink);
+  padding: 4px 0 14px;
+}
+[data-style="kyo"] .perf {
+  height: 1px;
+  margin: 16px 0 14px;
+  background: var(--ink-25);
+}
+[data-style="kyo"] .ticket .now {
+  border-top: 1px solid var(--ink-12);
+}
+[data-style="kyo"] .live-stamp {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  font-family: var(--font-sans);
+  font-weight: 700;
+  font-size: var(--fs-xs);
+  letter-spacing: 0.14em;
+  color: var(--run-ink);
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+[data-style="kyo"] .live-stamp::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--run-ink);
+}
+[data-style="kyo"] .live-stamp.done {
+  color: var(--accent-calm);
+}
+[data-style="kyo"] .live-stamp.done::before {
+  background: var(--accent-calm);
+}
+[data-style="kyo"] .ticket h1 {
+  font-weight: 600;
+  font-size: 24px;
+  letter-spacing: 0.02em;
+  line-height: 1.35;
+}
+[data-style="kyo"] .ticket .big,
+[data-style="kyo"] .tk-nums b {
+  font-family: var(--font-mono);
+  font-weight: 500;
+  font-size: 30px;
+  letter-spacing: -0.02em;
+}
+[data-style="kyo"] .ticket .counters > .ctr:last-child .big {
+  color: var(--accent-num);
+  font-weight: 600;
+}
+[data-style="kyo"] .bars {
+  height: 5px;
+  gap: 3px;
+  align-items: stretch;
+  margin-top: 16px;
+}
+[data-style="kyo"] .bars i {
+  height: 100% !important;
+  background: var(--ink-12);
+  opacity: 1 !important;
+  box-shadow: none !important;
+}
+[data-style="kyo"] .bars i.on {
+  background: var(--run-ink);
+}
+[data-style="kyo"] .tk {
+  background: transparent;
+  color: var(--ink);
+  padding: 12px 10px;
+  border-bottom: 1px solid var(--ink-25);
+}
+[data-style="kyo"] .tk:hover,
+[data-style="kyo"] .tk[aria-pressed="true"] {
+  background: var(--paper-deep);
+}
+[data-style="kyo"] .tk[aria-pressed="true"] {
+  box-shadow: inset 0 1px 0 var(--ink-45), inset 0 -1px 0 var(--ink-45);
+}
+[data-style="kyo"] .idle {
+  border: 0;
+  border-top: 1px solid var(--ink-25);
+  padding: 14px 0;
+  background: transparent;
+}
+[data-style="kyo"] .idle .meta {
+  border-top: 1px solid var(--ink-12);
+}
+[data-style="kyo"] .stack-h,
+[data-style="kyo"] .focus {
+  border-top: 1px solid var(--ink-25);
+}
+[data-style="kyo"] .stack-note {
+  border-top: 1px solid var(--ink-12);
+}
+
+/* 活動流：去除 30px 圓形橡皮章，改為溫潤無框明朝題記字 */
+[data-style="kyo"] .feedbox {
+  border-top: 0;
+}
+[data-style="kyo"] .feedhead {
+  padding-top: 2px;
+  border-bottom: 1px solid var(--ink-25);
+}
+[data-style="kyo"] .feedhead h2 em {
+  margin-left: 0;
+  font-family: var(--font-display);
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+}
+[data-style="kyo"] .ev {
+  grid-template-columns: 38px 28px minmax(0, 1fr);
+  border-bottom: 1px solid var(--ink-12);
+  padding: 10px 4px 10px 0;
+}
+@media (max-width: 759px) {
+  [data-style="kyo"] .ev {
+    grid-template-columns: 26px minmax(0, 1fr);
+  }
+}
+[data-style="kyo"] .gl {
+  width: auto;
+  height: auto;
+  margin: 2px 0 0;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink-70);
+}
+[data-style="kyo"] .gl.t-text {
+  color: var(--ink);
+}
+[data-style="kyo"] .gl.t-tool_call {
+  color: var(--accent-calm);
+}
+[data-style="kyo"] .gl.t-error {
+  background: var(--seal-bg) !important;
+  color: var(--seal-fg) !important;
+  padding: 1px 4px;
+  font-size: 11.5px;
+}
+[data-style="kyo"] .ev.t-text .body p {
+  font-family: var(--font-kai);
+  font-size: 16px;
+  line-height: 1.78;
+}
+[data-style="kyo"] .ev.err .body {
+  box-shadow: none;
+  padding: 6px 12px;
+}
+[data-style="kyo"] .resultcard {
+  margin-left: 0;
+  border: 0;
+  border-top: 1px solid var(--ink-25);
+  border-bottom: 1px solid var(--ink-25);
+  padding: 14px 0;
+  background: transparent;
+}
+[data-style="kyo"] .resultcard button {
+  right: 0;
+  border: 1px solid var(--ink-25);
+}
+
+/* 看板下半部：歷史表與帳本 */
+[data-style="kyo"] .lower {
+  border-top: 1px solid var(--ink-25);
+}
+[data-style="kyo"] .lower > .sechead,
+[data-style="kyo"] .lower .sechead {
+  border-bottom: 0;
+  padding-bottom: 0;
+  margin-bottom: 12px;
+}
+[data-style="kyo"] table.runs thead th {
+  border-bottom: 1px solid var(--ink-25);
+  font-weight: 500;
+}
+[data-style="kyo"] table.runs tbody tr.run td,
+[data-style="kyo"] table.runs tr.empty td {
+  border-bottom: 1px solid var(--ink-12);
+}
+[data-style="kyo"] table.runs tbody tr.run td.title {
+  font-weight: 600;
+  font-size: 15px;
+}
+[data-style="kyo"] table.runs tr.detail td {
+  border-bottom: 1px solid var(--ink-25);
+}
+[data-style="kyo"] .hm::before {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  box-shadow: none;
+}
+
+/* 單筆追問頁 */
+[data-style="kyo"] .seg + .seg {
+  border-top: 1px solid var(--ink-25);
+}
+[data-style="kyo"] .seg-head {
+  border-bottom: 1px solid var(--ink-12);
+}
+[data-style="kyo"] .seg-prompt,
+[data-style="kyo"] .prompt-box {
+  background: var(--paper-deep);
+  border: 0;
+  border-top: 1px solid var(--ink-25);
+  border-bottom: 1px solid var(--ink-25);
+  padding: 12px 16px;
+}
+
+/* =====================================================================
+   四、聊天頁（/chat、/chat/:id）：可拖曳書目索引 ＋ 置中書頁尺牘對談
+   ===================================================================== */
+
+@media (min-width: 760px) {
+  [data-style="kyo"] .chatpage {
+    grid-template-columns: clamp(220px, var(--chat-side-w, 300px), 46vw) 28px minmax(0, 1fr);
+    column-gap: 0;
+  }
+  [data-style="kyo"] .chat-side {
+    padding-right: 4px;
+    border-right: 0;
+  }
+}
+
+[data-style="kyo"] .chat-sechead {
+  border-bottom: 1px solid var(--ink-25);
+  padding-bottom: 10px;
+  margin-bottom: 4px;
+}
+[data-style="kyo"] .chat-sechead > .zh {
+  font-size: 18px;
+  letter-spacing: 0.18em;
+}
+[data-style="kyo"] .chat-new {
+  border: 0;
+  border-bottom: 1px solid var(--ink-45);
+  padding: 2px 2px;
+  font-family: var(--font-kai);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--accent-calm);
+  background: transparent;
+}
+[data-style="kyo"] .chat-new:hover {
+  color: var(--ink);
+  border-bottom-color: var(--ink);
+}
+[data-style="kyo"] .ci {
+  position: relative;
+  padding: 11px 10px 10px 8px;
+  border-bottom: 1px solid var(--ink-12);
+}
+[data-style="kyo"] .ci[aria-current] {
+  background: var(--paper-deep);
+  box-shadow: none;
+  border-bottom-color: var(--ink-12);
+}
+[data-style="kyo"] .ci[aria-current] .ci-title {
+  padding-right: 14px;
+}
+[data-style="kyo"] .ci[aria-current]::after {
+  content: "";
+  position: absolute;
+  right: 10px;
+  top: 16px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--kaki-dot);
+}
+[data-style="kyo"] .ci-title {
+  font-weight: 600;
+  font-size: 15px;
+}
+
+/* 右側置中書頁欄寬（表頭維持全寬，內文與輸入區跟隨 --chat-measure） */
+[data-style="kyo"] .chatbox {
+  border-top: 0;
+}
+[data-style="kyo"] .ch-intro,
+[data-style="kyo"] .ch-dock,
+[data-style="kyo"] .ch-feed > * {
+  max-width: var(--chat-measure);
+  width: 100%;
+  margin-left: auto;
+  margin-right: auto;
+}
+[data-style="kyo"] .ch-head {
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--ink-25);
+  margin-bottom: 6px;
+}
+[data-style="kyo"] .ch-title {
+  font-size: 18px;
+  letter-spacing: 0.04em;
+}
+[data-style="kyo"] .ch-title-in {
+  border-width: 1px;
+}
+
+/* 尺牘信箋（使用者提問）與書頁回覆 */
+[data-style="kyo"] .cm-u {
+  margin-top: 18px;
+  margin-bottom: 18px;
+  background: var(--paper-deep);
+  box-shadow: none;
+  border-top: 1px solid var(--ink-25);
+  border-bottom: 1px solid var(--ink-25);
+  padding: 12px 18px;
+}
+[data-style="kyo"] .cm-u.editing {
+  border: 1px solid var(--ink);
+  background: var(--paper);
+}
+[data-style="kyo"] .cm-utext {
+  font-size: 15.5px;
+  line-height: 1.78;
+}
+[data-style="kyo"] .cm-a {
+  padding: 4px 2px 20px;
+  border-bottom: 1px solid var(--ink-12);
+  margin-bottom: 8px;
+}
+[data-style="kyo"] .cm-think {
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 8px;
+  padding: 2px 0 6px;
+  border-bottom: 1px solid var(--ink-12);
+  margin: 2px 0 12px;
+}
+[data-style="kyo"] .cm-think-gl {
+  width: auto;
+  height: auto;
+  border: 0;
+  border-radius: 0;
+  font-family: var(--font-kai);
+  font-size: 12px;
+  color: var(--accent-calm);
+  margin-top: 3px;
+}
+[data-style="kyo"] .md {
+  font-size: 16px;
+  line-height: 1.84;
+  letter-spacing: 0.012em;
+}
+[data-style="kyo"] .md blockquote {
+  box-shadow: none;
+  border-left: 1.5px solid var(--seiji-dot);
+  padding: 4px 14px;
+  background: var(--paper-deep);
+}
+[data-style="kyo"] .md pre {
+  border: 0;
+  border-top: 1px solid var(--ink-25);
+  border-bottom: 1px solid var(--ink-25);
+  padding: 12px 16px;
+}
+[data-style="kyo"] .md th {
+  border-bottom: 1px solid var(--ink-25);
+}
+[data-style="kyo"] .md td,
+[data-style="kyo"] .md hr {
+  border-bottom-style: solid;
+  border-top-style: solid;
+  border-color: var(--ink-12);
+}
+
+/* 貼底便箋輸入框（聊天與單筆追問共用） */
+[data-style="kyo"] .cs-strip {
+  border-top: 1px solid var(--ink-12);
+}
+[data-style="kyo"] .composer-row {
+  border: 0;
+  border-top: 1px solid var(--ink-45);
+  border-bottom: 1px solid var(--ink);
+  background: var(--paper-deep);
+}
+[data-style="kyo"] .composer-input {
+  padding: 9px 12px 9px 14px;
+  font-size: 15px;
+}
+[data-style="kyo"] .composer-att,
+[data-style="kyo"] .ck-capbtn {
+  background: transparent;
+  border-left: 1px solid var(--ink-25);
+  font-family: var(--font-sans);
+  font-weight: 500;
+  color: var(--ink-70);
+}
+[data-style="kyo"] .composer-send {
+  background: var(--ink);
+  color: var(--paper);
+  border-left: 0;
+  font-family: var(--font-kai);
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  padding: 0 20px;
+}
+[data-style="kyo"] .composer-send:hover:not(:disabled) {
+  background: var(--ink);
+  opacity: 0.88;
+}
+[data-style="kyo"] .composer-send:disabled {
+  background: transparent;
+  color: var(--ink-45);
+  border-left: 1px solid var(--ink-25);
+}
+[data-style="kyo"] .composer-reason {
+  border: 0;
+  border-top: 1px solid var(--ink-25);
+  border-bottom: 1px solid var(--ink-25);
+  padding: 8px 12px;
+}
+
+/* 對話內生成提議卡 */
+[data-style="kyo"] .gp {
+  border: 1px solid var(--ink-25);
+}
+[data-style="kyo"] .gp-h,
+[data-style="kyo"] .gp-row,
+[data-style="kyo"] .gp-leave {
+  border-color: var(--ink-12);
+  border-style: solid;
+}
+[data-style="kyo"] .gp-estn {
+  color: var(--accent-num);
+  font-family: var(--font-mono);
+  font-weight: 600;
+}
+[data-style="kyo"] .gp-fig {
+  border-right-width: 1px;
+  border-color: var(--ink-25);
+}
+
+/* =====================================================================
+   五、生成頁（/make/:kind）與短片工作台：橫排書籤卷標 ＋ 原稿箋
+   ===================================================================== */
+
+[data-style="kyo"] .mk-tabs {
+  gap: 20px;
+}
+[data-style="kyo"] .mk-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  border: 0;
+  padding: 4px 2px 7px;
+  background: transparent;
+  color: var(--ink-70);
+}
+[data-style="kyo"] .mk-tabs button .mk-wg {
+  display: none;
+}
+[data-style="kyo"] .mk-tabs button b {
+  font-family: var(--font-kai);
+  font-weight: 500;
+  font-size: 15px;
+  letter-spacing: 0.1em;
+}
+[data-style="kyo"] .mk-tabs button:not([aria-selected="true"]):hover {
+  color: var(--ink);
+}
+[data-style="kyo"] .mk-tabs button[aria-selected="true"] {
+  border: 0;
+  padding: 4px 2px 7px;
+  background: transparent;
+  color: var(--ink);
+  box-shadow: inset 0 -1.5px 0 var(--ink);
+}
+[data-style="kyo"] .mk-tabs button[aria-selected="true"] b {
+  font-weight: 700;
+}
+[data-style="kyo"] .mk-tabs button[aria-selected="true"]::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--kaki-dot);
+}
+@media (max-width: 759px) {
+  [data-style="kyo"] .mk-tabs {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    border-bottom: 1px solid var(--ink-25);
+  }
+}
+
+[data-style="kyo"] .mk-prow {
+  border-bottom: 1px solid var(--ink-12);
+  padding: 10px 0;
+}
+[data-style="kyo"] .mk-pk {
+  font-family: var(--font-kai);
+  font-weight: 600;
+  color: var(--ink-70);
+  letter-spacing: 0.06em;
+}
+[data-style="kyo"] .mk-slot,
+[data-style="kyo"] .mk-drop,
+[data-style="kyo"] .vd-slot {
+  border: 1px dashed var(--ink-45);
+  background: var(--paper-deep);
+}
+[data-style="kyo"] .mk-slot.has,
+[data-style="kyo"] .mk-drop.has,
+[data-style="kyo"] .vd-slot.has {
+  border: 1px solid var(--ink-45);
+}
+[data-style="kyo"] .mk-pickwrap,
+[data-style="kyo"] .mk-refs,
+[data-style="kyo"] .mk-pickfoot,
+[data-style="kyo"] .mk-dropfoot {
+  border-top: 1px solid var(--ink-12);
+}
+[data-style="kyo"] .mk-submit {
+  border-top: 1px solid var(--ink-45);
+}
+[data-style="kyo"] .mk-estbig,
+[data-style="kyo"] .vd-ok-big {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  color: var(--accent-num);
+  letter-spacing: -0.02em;
+}
+[data-style="kyo"] .mk-oi,
+[data-style="kyo"] .vd-ok,
+[data-style="kyo"] .mk-carry {
+  border: 1px solid var(--ink-25);
+  background: var(--paper);
+}
+[data-style="kyo"] .vd-perf {
+  height: 1px;
+  margin: 12px 16px 8px;
+  background: var(--ink-25);
+}
+[data-style="kyo"] .mk-acts-end,
+[data-style="kyo"] .mk-leave,
+[data-style="kyo"] .vd-ok-facts,
+[data-style="kyo"] .mk-imgs figcaption {
+  border-top: 1px solid var(--ink-12);
+}
+[data-style="kyo"] .mk-imgs,
+[data-style="kyo"] .vd-out,
+[data-style="kyo"] .vd-ctl {
+  border-width: 1px;
+  border-color: var(--ink-25);
+}
+
+/* =====================================================================
+   六、作品牆（/works）與燈箱展台：画帖索引 ＋ 熟柿朱印 ＋ 無框床の間
+   ===================================================================== */
+
+[data-style="kyo"] .wk .wk-head {
+  border-bottom: 0;
+  padding-bottom: 8px;
+  margin-bottom: 0;
+}
+[data-style="kyo"] .wk-count b {
+  font-family: var(--font-mono);
+  font-weight: 500;
+  font-size: 20px;
+}
+[data-style="kyo"] .wk-count .mk-wg,
+[data-style="kyo"] .wk-tool .kinds .mk-wg,
+[data-style="kyo"] .wk-cap .mk-wg {
+  display: none;
+}
+
+[data-style="kyo"] .wk-tool {
+  border-top: 1px solid var(--ink-25);
+  border-bottom: 1px solid var(--ink-25);
+  padding: 10px 0;
+}
+[data-style="kyo"] .wk-tool .kinds {
+  gap: 16px;
+}
+[data-style="kyo"] .wk-tool .wk-grp {
+  gap: 10px;
+}
+[data-style="kyo"] .wk-tool .wk-chip {
+  border: 0;
+  border-bottom: 1.5px solid transparent;
+  padding: 3px 2px 5px;
+  background: transparent;
+  font-family: var(--font-kai);
+  font-size: 13.5px;
+  font-weight: 500;
+  letter-spacing: 0.05em;
+}
+[data-style="kyo"] .wk-tool .wk-chip:not([aria-pressed="true"]):hover {
+  color: var(--ink);
+  border-bottom-color: var(--ink-25);
+}
+[data-style="kyo"] .wk-tool .wk-chip[aria-pressed="true"] {
+  color: var(--ink);
+  font-weight: 700;
+  border-bottom-color: var(--kaki-dot);
+}
+[data-style="kyo"] .wk-tool .kinds .wk-chip[aria-pressed="true"] {
+  border-bottom-color: var(--ink);
+}
+[data-style="kyo"] .wk-tool .kinds .wk-chip[aria-pressed="true"]::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--seiji-dot);
+}
+[data-style="kyo"] .wk-live {
+  border-bottom: 1px solid var(--ink-12);
+}
+
+/* 画帖手帖日期籤與端正熟柿朱印 */
+[data-style="kyo"] .wk-slug {
+  border-top: 1px solid var(--ink-45);
+  padding-top: 10px;
+}
+[data-style="kyo"] .wk-slug b {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 26px;
+  letter-spacing: 0.04em;
+  line-height: 1.05;
+}
+[data-style="kyo"] .wk-slug i {
+  border-top: 1px solid var(--ink-12);
+}
+[data-style="kyo"] .wk-new {
+  left: auto;
+  right: 8px;
+  top: 8px;
+  background: var(--seal-bg);
+  color: var(--seal-fg);
+  font-family: var(--font-kai);
+  font-weight: 700;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  padding: 2px 6px;
+}
+[data-style="kyo"] .wk-src {
+  left: 8px;
+  right: auto;
+  top: 8px;
+  background: color-mix(in srgb, var(--paper) 88%, transparent);
+  border-color: var(--ink-25);
+  color: var(--ink-70);
+  font-weight: 500;
+}
+[data-style="kyo"] .wk-vbar {
+  background: color-mix(in srgb, var(--ink) 86%, transparent);
+  color: var(--paper);
+  padding-top: 0;
+}
+[data-style="kyo"] .wk-tx {
+  border: 1px solid var(--ink-25);
+}
+[data-style="kyo"] .wk-tx .wk-fn {
+  border-top: 1px solid var(--ink-12);
+}
+[data-style="kyo"] .wk-cap .wk-c {
+  color: var(--accent-num);
+}
+
+/* 燈箱画廊展台 */
+[data-style="kyo"] .wk-lb,
+[data-style="kyo"] .wk-lb-bar,
+[data-style="kyo"] .vd-cmp,
+[data-style="kyo"] .vd-cmp-bar {
+  border-width: 1px;
+  border-color: var(--ink-25);
+}
+[data-style="kyo"] .wk-stage {
+  border-right-width: 1px;
+  border-bottom-width: 1px;
+  border-color: var(--ink-25);
+}
+[data-style="kyo"] :is(.wk-astage, .wk-tstage, .vd-stage .vd-vid, .vd-bigctl, .wk-confirm) {
+  border-width: 1px;
+  border-color: var(--ink-25);
+}
+
+/* =====================================================================
+   七、新委託（/new）與費用出納帖（/costs）
+   ===================================================================== */
+
+[data-style="kyo"] .dp-tiers {
+  gap: 0;
+  border-top: 1px solid var(--ink-25);
+  border-bottom: 1px solid var(--ink-25);
+}
+[data-style="kyo"] .dp-tiers button {
+  border: 0;
+  border-right: 1px solid var(--ink-12);
+  padding: 10px 12px;
+}
+[data-style="kyo"] .dp-tiers button:last-child {
+  border-right: 0;
+}
+[data-style="kyo"] .dp-tiers button[aria-pressed="true"] {
+  border: 0;
+  border-right: 1px solid var(--ink-12);
+  padding: 10px 12px;
+  background: var(--paper-deep);
+  box-shadow: inset 0 2px 0 var(--kaki-dot);
+}
+[data-style="kyo"] .dp-tiers button:last-child[aria-pressed="true"] {
+  border-right: 0;
+}
+[data-style="kyo"] .dp-hopts button {
+  border: 1px solid var(--ink-25);
+  padding: 8px 11px;
+}
+[data-style="kyo"] .dp-hopts button[aria-checked="true"] {
+  border: 1px solid var(--ink);
+  padding: 8px 11px;
+  background: var(--paper-deep);
+  box-shadow: none;
+}
+[data-style="kyo"] .dp-prow,
+[data-style="kyo"] .dp-chosen {
+  border-color: var(--ink-12);
+  border-style: solid;
+}
+[data-style="kyo"] .dp-submit {
+  border-top: 1px solid var(--ink-45);
+}
+
+/* 費用對開出納帖 */
+@media (min-width: 960px) {
+  [data-style="kyo"] .costs-page {
+    column-gap: 0;
+  }
+  [data-style="kyo"] .costs-page > .costs:first-child {
+    padding-right: 34px;
+    border-right: 1px solid var(--ink-25);
+  }
+  [data-style="kyo"] .costs-page > .costs:nth-child(2) {
+    padding-left: 34px;
+  }
+}
+[data-style="kyo"] .ledger {
+  border: 0;
+  border-top: 1px solid var(--ink-25);
+  padding: 14px 0 8px;
+  background: transparent;
+}
+[data-style="kyo"] .costs-page > .costs > .ledger:first-child {
+  border-top: 0;
+  padding-top: 4px;
+}
+[data-style="kyo"] .ledger .total .big {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  color: var(--accent-num);
+  letter-spacing: -0.02em;
+}
+[data-style="kyo"] .days {
+  height: 24px;
+}
+[data-style="kyo"] .days i {
+  border: 0;
+  border-bottom: 1px solid var(--ink-25);
+}
+[data-style="kyo"] .days i.has {
+  background: var(--accent-calm);
+}
+[data-style="kyo"] .brk li,
+[data-style="kyo"] .dayrows li,
+[data-style="kyo"] .rg-row,
+[data-style="kyo"] .ci-row,
+[data-style="kyo"] .ci-more,
+[data-style="kyo"] .ci-meta,
+[data-style="kyo"] .ci-sec {
+  border-top: 1px solid var(--ink-12);
+}
+[data-style="kyo"] .brk .bar,
+[data-style="kyo"] .dayrows .bar {
+  height: 5px;
+}
+[data-style="kyo"] .split::before,
+[data-style="kyo"] .split::after {
+  border-top: 1px solid var(--ink-25);
+}
+[data-style="kyo"] .ci-row.is-sel {
+  background: var(--paper-deep);
+  box-shadow: inset 0 1px 0 var(--ink-45), inset 0 -1px 0 var(--ink-45);
+}
+[data-style="kyo"] .ci-drawer {
+  border-left: 1px solid var(--ink-25);
+}
+[data-style="kyo"] .ledger .lh.sub {
+  border-top: 1px solid var(--ink-12);
+}
+[data-style="kyo"] .ledger-tabs {
+  border: 0;
+  border-bottom: 1px solid var(--ink-25);
+  gap: 12px;
+}
+[data-style="kyo"] .ledger-tabs button {
+  border: 0;
+  background: transparent;
+  padding: 2px 2px 5px;
+  font-family: var(--font-kai);
+  font-weight: 500;
+}
+[data-style="kyo"] .ledger-tabs button[aria-pressed="true"] {
+  background: transparent;
+  color: var(--ink);
+  font-weight: 700;
+  box-shadow: inset 0 -1.5px 0 var(--kaki-dot);
+}
+[data-style="kyo"] .ci-head {
+  border-bottom: 1px solid var(--ink-25);
+}
+
+/* =====================================================================
+   八、模型頁（/models）、設定頁（/settings）與首次啟動引導（/welcome）
+   ===================================================================== */
+
+/* 模型頁：橫排書籤卷標 ＋ 去盒化右側題跋欄 */
+[data-style="kyo"] .mp-mods {
+  gap: 20px;
+  border-bottom: 1px solid var(--ink-25);
+  padding-bottom: 2px;
+}
+[data-style="kyo"] .mp-mods button {
+  border: 0;
+  padding: 4px 2px 8px;
+  background: transparent;
+  color: var(--ink-70);
+}
+[data-style="kyo"] .mp-mods button .mk-wg {
+  display: none;
+}
+[data-style="kyo"] .mp-mods button b {
+  font-family: var(--font-kai);
+  font-weight: 500;
+  font-size: 15px;
+  letter-spacing: 0.08em;
+}
+[data-style="kyo"] .mp-mods button[aria-pressed="true"] {
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  box-shadow: inset 0 -1.5px 0 var(--ink);
+}
+[data-style="kyo"] .mp-mods button[aria-pressed="true"] b {
+  font-weight: 700;
+}
+[data-style="kyo"] .mp-mods button[aria-pressed="true"]::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--kaki-dot);
+}
+[data-style="kyo"] .ml-bar .q {
+  border: 0;
+  border-bottom: 1px solid var(--ink-45);
+  background: transparent;
+}
+[data-style="kyo"] .ml-bar .q:focus-within {
+  border-bottom-color: var(--ink);
+  background: var(--paper-deep);
+}
+[data-style="kyo"] .ml-legend,
+[data-style="kyo"] .mg,
+[data-style="kyo"] .ml-unit {
+  border-bottom: 1px solid var(--ink-25);
+}
+[data-style="kyo"] .ck2,
+[data-style="kyo"] .mr,
+[data-style="kyo"] .ptab td,
+[data-style="kyo"] .vd-ptab td {
+  border-bottom: 1px solid var(--ink-12);
+}
+[data-style="kyo"] .mr[aria-current="true"] {
+  background: var(--paper-deep);
+  box-shadow: inset 0 1px 0 var(--ink-45), inset 0 -1px 0 var(--ink-45);
+}
+[data-style="kyo"] .capg,
+[data-style="kyo"] .pv-mods .mk-wg,
+[data-style="kyo"] .wl-box .mk-wg,
+[data-style="kyo"] .pc .mk-wg,
+[data-style="kyo"] .unl .mk-wg {
+  border-width: 1px;
+  border-color: var(--ink-25);
+  background: transparent;
+  color: var(--ink-70);
+  font-weight: 600;
+}
+[data-style="kyo"] .capg.off {
+  border-color: var(--ink-12);
+  color: transparent;
+}
+[data-style="kyo"] .md-pane {
+  border: 0;
+  border-left: 1px solid var(--ink-25);
+  padding-left: 18px;
+  background: transparent;
+}
+[data-style="kyo"] .md-pane .hd {
+  padding-left: 0;
+  padding-right: 0;
+  border-bottom: 1px solid var(--ink-25);
+}
+[data-style="kyo"] .md-pane .sec {
+  padding-left: 0;
+  padding-right: 0;
+  border-bottom: 1px solid var(--ink-12);
+}
+[data-style="kyo"] .ml-retired,
+[data-style="kyo"] .ml-live,
+[data-style="kyo"] .mp-alert,
+[data-style="kyo"] .mf-inline,
+[data-style="kyo"] .aa-panel,
+[data-style="kyo"] .tl-job {
+  border: 1px solid var(--ink-25);
+}
+[data-style="kyo"] .aa-head,
+[data-style="kyo"] .ce-title {
+  border-bottom: 1px solid var(--ink-25);
+}
+[data-style="kyo"] .aa-front {
+  border-left: 1px solid var(--ink-25);
+}
+[data-style="kyo"] .aa-frow,
+[data-style="kyo"] .ce-opts button,
+[data-style="kyo"] .aa-readout,
+[data-style="kyo"] .aa-curve,
+[data-style="kyo"] .dp-effort {
+  border-color: var(--ink-12);
+  border-style: solid;
+}
+
+/* 設定頁：書目索引（右側熟柿圓點）與無框登記簿 */
+[data-style="kyo"] .sp-toc {
+  border-top: 1px solid var(--ink-25);
+}
+[data-style="kyo"] .sp-toc a {
+  border-bottom: 1px solid var(--ink-12);
+  position: relative;
+  padding: 10px 6px;
+}
+[data-style="kyo"] .sp-toc a b {
+  font-weight: 600;
+  font-size: 15px;
+}
+[data-style="kyo"] .sp-toc a[aria-current] {
+  background: var(--paper-deep);
+  box-shadow: none;
+}
+@media (min-width: 1180px) {
+  [data-style="kyo"] .sp-toc a[aria-current]::after {
+    content: "";
+    position: absolute;
+    right: 10px;
+    top: 16px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--kaki-dot);
+  }
+}
+@media (max-width: 1179px) {
+  [data-style="kyo"] .sp-rail {
+    border-bottom: 1px solid var(--ink-25);
+  }
+  [data-style="kyo"] .sp-toc a {
+    border-bottom: 0;
+  }
+  [data-style="kyo"] .sp-toc a[aria-current] {
+    background: transparent;
+    box-shadow: inset 0 -2px 0 var(--kaki-dot);
+  }
+}
+
+[data-style="kyo"] .sp-log {
+  border: 0;
+  border-top: 1px solid var(--ink-25);
+  background: transparent;
+}
+[data-style="kyo"] .sp-log h4 {
+  padding-left: 0;
+  padding-right: 0;
+  border-bottom: 1px solid var(--ink-12);
+}
+[data-style="kyo"] .sp-log li {
+  padding-left: 0;
+  padding-right: 0;
+  border-bottom: 1px solid var(--ink-12);
+}
+[data-style="kyo"] .pv-legend {
+  border-bottom: 1px solid var(--ink-25);
+}
+[data-style="kyo"] :is(.pv, .tr, .svc-dl dt, .svc-dl dd, .tl, .mcp-row) {
+  border-bottom: 1px solid var(--ink-12);
+}
+[data-style="kyo"] .pv.is-editing,
+[data-style="kyo"] .tr.is-picking {
+  background: var(--paper-deep);
+  box-shadow: inset 0 1px 0 var(--ink-45), inset 0 -1px 0 var(--ink-45);
+}
+[data-style="kyo"] .pv-ed,
+[data-style="kyo"] .pk {
+  border-top: 1px solid var(--ink-25);
+}
+[data-style="kyo"] :is(.kin-row, .tres, .sw, .sseg) {
+  border-width: 1px;
+  border-color: var(--ink-45);
+}
+[data-style="kyo"] :is(.tools, .cmc, .mcp-list, .mcp-snip, .local-note) {
+  border-top: 1px solid var(--ink-25);
+}
+[data-style="kyo"] .tl .mark {
+  border: 1px solid var(--ink-25);
+  background: transparent;
+  color: var(--accent-calm);
+  font-weight: 600;
+}
+[data-style="kyo"] .tl.ok .mark {
+  background: var(--paper-deep);
+  color: var(--accent-calm);
+}
+[data-style="kyo"] .tl.miss .mark {
+  border-style: solid;
+  border-color: var(--ink-12);
+  color: var(--ink-45);
+}
+[data-style="kyo"] .mcp-pre {
+  border: 1px solid var(--ink-25);
+}
+
+/* 首次啟動引導（/welcome） */
+[data-style="kyo"] .wl-top {
+  border: 0;
+  border-bottom: 1px solid var(--ink-25);
+}
+[data-style="kyo"] .wl-hero {
+  border: 0;
+  padding-bottom: 6px;
+}
+[data-style="kyo"] .wl-nav {
+  border: 0;
+  border-top: 1px solid var(--ink-25);
+}
+[data-style="kyo"] .wl-hero .zh {
+  font-family: var(--font-display);
+  font-size: 26px;
+  letter-spacing: 0.14em;
+}
+[data-style="kyo"] .wl-hero .zh small {
+  letter-spacing: 0.02em;
+}
+[data-style="kyo"] .steps {
+  border: 0;
+  border-top: 1px solid var(--ink-25);
+  border-bottom: 1px solid var(--ink-25);
+}
+[data-style="kyo"] .steps li {
+  border-left: 1px solid var(--ink-12);
+  font-weight: 500;
+}
+[data-style="kyo"] .steps li:first-child {
+  border-left: 0;
+}
+[data-style="kyo"] .steps li[aria-current] {
+  background: var(--paper-deep);
+  color: var(--ink);
+  font-weight: 700;
+  box-shadow: inset 0 -2px 0 var(--kaki-dot);
+}
+[data-style="kyo"] .wl-doors {
+  border-top: 1px solid var(--ink-25);
+  border-bottom: 1px solid var(--ink-25);
+}
+[data-style="kyo"] .wl-door {
+  border-right: 1px solid var(--ink-12);
+}
+[data-style="kyo"] .pc {
+  border: 1px solid var(--ink-25);
+}
+[data-style="kyo"] .pc[aria-pressed="true"] {
+  border: 1px solid var(--ink);
+  background: var(--paper-deep);
+  box-shadow: inset 0 2px 0 var(--kaki-dot);
+}
+[data-style="kyo"] .pc .ft {
+  border-top: 1px solid var(--ink-12);
+}
+[data-style="kyo"] .wl-box,
+[data-style="kyo"] .unl,
+[data-style="kyo"] .tierfix,
+[data-style="kyo"] .nokey-card,
+[data-style="kyo"] .nokey {
+  border: 1px solid var(--ink-25);
+}
+[data-style="kyo"] .wl-side .card {
+  border-top: 1px solid var(--ink-25);
+}
+[data-style="kyo"] .wl-done .stampbig {
+  font-family: var(--font-display);
+  font-size: 32px;
+  border-width: 1px;
+  background: var(--seal-bg);
+  color: var(--seal-fg);
+  border-color: var(--seal-bg);
+  padding: 6px 14px;
+}
+
+/* 1.5-M4 OmniAPI Pass（京・霜月無框和紙與熟柿圓點語彙） */
+[data-style="kyo"] .wl-gate-tabs {
+  border: 0;
+  border-top: 1px solid var(--ink-25);
+  border-bottom: 1px solid var(--ink-25);
+}
+[data-style="kyo"] .wl-gate-tab + .wl-gate-tab {
+  border-left: 1px solid var(--ink-12);
+}
+[data-style="kyo"] .wl-gate-tab[aria-pressed="true"] {
+  background: var(--paper-deep);
+  color: var(--ink);
+  box-shadow: inset 0 -2px 0 var(--kaki-dot);
+}
+[data-style="kyo"] .wl-gate-tab[aria-pressed="true"] small,
+[data-style="kyo"] .wl-gate-tab[aria-pressed="true"] .lbl {
+  color: var(--ink-70);
+  opacity: 1;
+}
+[data-style="kyo"] .wl-gate-tab[aria-pressed="true"] .gt-top b {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+[data-style="kyo"] .wl-gate-tab[aria-pressed="true"] .gt-top b::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--kaki-dot);
+  flex-shrink: 0;
+}
+[data-style="kyo"] .wl-gate-tab[aria-pressed="true"] .pass-st.solid {
+  background: var(--seal-bg);
+  color: var(--seal-fg);
+  border-color: var(--seal-bg);
+}
+[data-style="kyo"] .pass-form {
+  border: 0;
+  border-top: 1px solid var(--ink-25);
+  border-bottom: 1px solid var(--ink-25);
+  padding: 20px 4px;
+}
+[data-style="kyo"] .pass-form::after { content: none; }
+[data-style="kyo"] .pass-panel {
+  border: 0;
+  border-top: 1px solid var(--ink-45);
+  border-bottom: 1px solid var(--ink-25);
+  background: var(--paper-deep);
+}
+[data-style="kyo"] .pass-code-inp {
+  border: 0;
+  border-bottom: 1.5px solid var(--ink);
+  background: transparent;
+  padding: 9px 4px;
+}
+[data-style="kyo"] .pass-st { border-width: 1px; }
+[data-style="kyo"] .pass-st.solid { background: var(--seal-bg); color: var(--seal-fg); border-color: var(--seal-bg); }
+[data-style="kyo"] .pass-quota,
+[data-style="kyo"] .pass-adv { border-style: solid; border-color: var(--ink-12); }
+[data-style="kyo"] .pass-meter { height: 6px; border-width: 1px; border-color: var(--ink-25); background: var(--paper); }
+[data-style="kyo"] .pass-meter-fill { background: var(--seal-bg); }
+[data-style="kyo"] .pass-note { background: var(--paper); border-top-color: var(--ink-12); }
+[data-style="kyo"] .pass-receipt { border: 1px solid var(--ink-25); }
+[data-style="kyo"] .pass-banner { border: 0; border-top: 1px solid var(--ink-45); border-bottom: 1px solid var(--ink-25); }
+[data-style="kyo"] .byok-list { border-top: 1px solid var(--ink-25); }
+[data-style="kyo"] .byok-row { border-bottom: 1px solid var(--ink-12); }
+[data-style="kyo"] .byok-body { border-top: 1px solid var(--ink-12); }

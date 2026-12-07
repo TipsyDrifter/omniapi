@@ -40,23 +40,34 @@ call_scope: contextvars.ContextVar[Optional[CallScope]] = contextvars.ContextVar
 
 _MAX_ARG_CHARS = 2000
 _MAX_RESULT_CHARS = 1500
+_MAX_TEXT_ARG_CHARS = 200_000
+_MAX_TEXT_RESULT_CHARS = 200_000
+_MAX_LIST_ITEMS = 50
+_MAX_TEXT_LIST_ITEMS = 500
+_FULL_TEXT_TOOLS = frozenset({"complete_text"})
 _SECRET_KEYS = ("api_key", "token", "authorization", "password")
 
 
-def _trim_value(v: Any, limit: int) -> Any:
+def _trim_value(v: Any, limit: int, *, list_limit: int = _MAX_LIST_ITEMS) -> Any:
     """Shrink base64 blobs / long strings so the DB stays small."""
     if isinstance(v, str):
+        if v.startswith("data:") and ";base64," in v[:96] and len(v) > 512:
+            mime = v.split(";", 1)[0]
+            return f"<{mime} base64, {len(v)} chars>"
         if len(v) > limit:
             return v[:limit] + f"…[+{len(v) - limit} chars]"
         return v
     if isinstance(v, dict):
-        return {k: ("***" if k.lower() in _SECRET_KEYS else _trim_value(x, limit)) for k, x in v.items()}
+        return {k: ("***" if k.lower() in _SECRET_KEYS else _trim_value(x, limit, list_limit=list_limit)) for k, x in v.items()}
     if isinstance(v, list):
-        return [_trim_value(x, limit) for x in v[:50]]
+        return [_trim_value(x, limit, list_limit=list_limit) for x in v[:list_limit]]
     return v
 
 
-def summarize_args(kwargs: dict[str, Any]) -> dict[str, Any]:
+def summarize_args(kwargs: dict[str, Any], *, tool: str | None = None) -> dict[str, Any]:
+    full = tool in _FULL_TEXT_TOOLS
+    limit = _MAX_TEXT_ARG_CHARS if full else _MAX_ARG_CHARS
+    list_limit = _MAX_TEXT_LIST_ITEMS if full else _MAX_LIST_ITEMS
     out = {}
     for k, v in kwargs.items():
         if v is None:
@@ -66,15 +77,18 @@ def summarize_args(kwargs: dict[str, Any]) -> dict[str, Any]:
         elif k == "additional_images" and isinstance(v, list):
             out[k] = f"<{len(v)} images>"
         else:
-            out[k] = _trim_value(v, _MAX_ARG_CHARS)
+            out[k] = _trim_value(v, limit, list_limit=list_limit)
     return out
 
 
-def summarize_result(result: Any) -> Any:
+def summarize_result(result: Any, *, tool: str | None = None) -> Any:
+    full = tool in _FULL_TEXT_TOOLS
+    limit = _MAX_TEXT_RESULT_CHARS if full else _MAX_RESULT_CHARS
+    list_limit = _MAX_TEXT_LIST_ITEMS if full else _MAX_LIST_ITEMS
     if isinstance(result, dict):
         slim = {k: v for k, v in result.items() if k not in ("audio_base64", "image_base64", "data")}
-        return _trim_value(slim, _MAX_RESULT_CHARS)
-    return _trim_value(result, _MAX_RESULT_CHARS)
+        return _trim_value(slim, limit, list_limit=list_limit)
+    return _trim_value(result, limit, list_limit=list_limit)
 
 
 def extract_call_meta(result: Any) -> dict[str, Any]:
@@ -135,17 +149,18 @@ def make_recorded(get_context: Callable[[], Any], source: str = "mcp"):
             door = scope.source if scope else source
             t0 = time.perf_counter()
             call_id = None
-            arg_summary = summarize_args(kwargs)
+            stored_args = summarize_args(kwargs, tool=tool_name)
+            bus_args = summarize_args(kwargs) if tool_name in _FULL_TEXT_TOOLS else stored_args
             if store is not None:
                 try:
-                    call_id = await store.call_started(tool_name, arg_summary, source=door,
+                    call_id = await store.call_started(tool_name, stored_args, source=door,
                                                        conversation_id=(scope.links.get("conversation_id") if scope else None))
                 except Exception as e:  # never let bookkeeping break a tool
                     logger.debug("call_started failed: %s", e)
             if scope is not None:
                 scope.call_id = call_id
             if bus is not None:
-                await bus.publish({"type": "call.started", "call_id": call_id, "tool": tool_name, "args": arg_summary})
+                await bus.publish({"type": "call.started", "call_id": call_id, "tool": tool_name, "args": bus_args})
             # who is calling: read by the works index, also from a job that outlives this call
             call_info = CallInfo(tool=tool_name, args=dict(kwargs), call_id=call_id, source=door, links=dict(scope.links) if scope else {})
             token = current_call.set(call_info)
@@ -185,7 +200,7 @@ def make_recorded(get_context: Callable[[], Any], source: str = "mcp"):
                         cost_usd=meta.get("cost_usd"),
                         cost_estimated=bool(meta.get("cost_estimated")),
                         usage=meta.get("usage"),
-                        result=summarize_result(result),
+                        result=summarize_result(result, tool=tool_name),
                         error=meta.get("error"),
                     )
                 except Exception as e:

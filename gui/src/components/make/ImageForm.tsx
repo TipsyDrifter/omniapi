@@ -65,7 +65,7 @@ export function ImageForm({ opts, optsError, busy, error, onSend }: FormProps) {
     const u = await up.run(f);
     if (!u) return;
     if (u.kind !== "image") {
-      up.setErr("這是音檔，不是圖。");
+      up.setErr("這份檔案是音訊，請改放圖片。");
       return;
     }
     set({ source: { ref: { upload_id: u.id }, name: u.filename, url: api.uploadFileUrl(u.id), from: "upload", bytes: u.bytes, mime: u.mime } });
@@ -80,7 +80,7 @@ export function ImageForm({ opts, optsError, busy, error, onSend }: FormProps) {
     const u = await upMore.run(f);
     if (!u) return;
     if (u.kind !== "image") {
-      upMore.setErr("這是音檔，不是圖。");
+      upMore.setErr("這份檔案是音訊，請改放圖片。");
       return;
     }
     addExtra({ ref: { upload_id: u.id }, name: u.filename, url: api.uploadFileUrl(u.id), from: "upload", bytes: u.bytes, mime: u.mime });

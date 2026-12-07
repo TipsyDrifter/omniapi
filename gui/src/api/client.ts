@@ -21,6 +21,7 @@ import type {
   ChatSummary,
   ChatTurn,
   Costs,
+  CostsQuery,
   CwdEntry,
   FsDirs,
   HarnessesResponse,
@@ -37,9 +38,15 @@ import type {
   SettingsPatchResult,
   Slot,
   TestKeyResult,
+  ToolInstallJob,
   ToolsResponse,
   ClaudeMcpStatus,
   DesktopAutostart,
+  McpClientItem,
+  McpClientsBatchResult,
+  McpClientsResponse,
+  PassActionResult,
+  PassVerifyResult,
 } from "./types";
 
 export class ApiError extends Error {
@@ -84,7 +91,12 @@ export const api = {
   /** after＝只要 id 大於 after 的事件（斷線補差用） */
   run: (id: string, opts: { after?: number; events?: boolean } = {}) =>
     req<RunDetail>(`/api/runs/${encodeURIComponent(id)}${qs({ after: opts.after ?? 0, events: opts.events === false ? "false" : undefined })}`),
-  costs: (days = 30) => req<Costs>(`/api/costs${qs({ days })}`),
+  costs: (q: number | CostsQuery = 30) =>
+    req<Costs>(
+      typeof q === "number"
+        ? `/api/costs${qs({ days: q })}`
+        : `/api/costs${qs({ days: q.days, period: q.period, start: q.start, end: q.end })}`,
+    ),
   /** 匯流排最近事件（daemon 端保留 500 筆），since_seq 之後的 */
   events: (sinceSeq = 0, limit = 500) => req<BusEvent[]>(`/api/events${qs({ since_seq: sinceSeq, limit })}`),
   /** 派工（也用於續接：帶 resume_run_id）。400 的 detail 是給人看的原因（模型不認得、cwd 不存在、provider 沒設定…） */
@@ -193,12 +205,26 @@ export const api = {
   /** 從牆上移除（＝隱藏，檔案不動）／放回 */
   setHidden: (id: string, hidden: boolean) =>
     req<Artifact>(`/api/artifacts/${encodeURIComponent(id)}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ hidden }) }),
-  /** 聊天・生成帳的原始呼叫紀錄，新的在前；tool 可多個 */
-  calls: (opts: { tool?: string[]; limit?: number } = {}) => req<CallRow[]>(`/api/calls${qs({ tool: opts.tool?.join(","), limit: opts.limit ?? 20 })}`),
+  /** 聊天・生成帳的原始呼叫紀錄，新的在前；tool 可多個；compact=true 只帶輕量摘要 */
+  calls: (opts: { tool?: string[]; limit?: number; before?: number; status?: string; q?: string; compact?: boolean } = {}) =>
+    req<CallRow[]>(
+      `/api/calls${qs({
+        tool: opts.tool?.join(","),
+        limit: opts.limit ?? 30,
+        before: opts.before,
+        status: opts.status,
+        q: opts.q?.trim() || undefined,
+        compact: opts.compact ? "true" : undefined,
+      })}`,
+    ),
+  /** 單筆呼叫的完整參數與回覆內容 */
+  call: (id: string) => req<CallRow>(`/api/calls/${encodeURIComponent(id)}`),
+  /** 把單次文字呼叫帶進新聊天接續追問（不重跑、不重扣款） */
+  continueCallInChat: (id: string) => req<ChatDetail>(`/api/calls/${encodeURIComponent(id)}/continue-chat`, { method: "POST" }),
 
   /* ---- 1.3-M4 設定頁、模型頁、首次啟動引導 ---- */
-  /** 所有模態＋已下架的（模型頁、設定頁的挑選器） */
-  modelsAll: () => req<ModelsResponse>(`/api/models${qs({ include_retired: "true" })}`),
+  /** 所有模態＋已下架的（模型頁、設定頁的挑選器）；refresh=true 會強制刷新遠端目錄與供應商清單 */
+  modelsAll: (refresh = false) => req<ModelsResponse>(`/api/models${qs({ include_retired: "true", refresh: refresh ? "true" : undefined })}`),
   settings: () => req<SettingsView>("/api/settings"),
   /** 點了就存；null＝把那一項從 settings.json 拿掉。400＝欄位不對（不會回完整的 key） */
   patchSettings: (body: SettingsPatch) =>
@@ -210,10 +236,41 @@ export const api = {
       headers: { "content-type": "application/json" },
       body: JSON.stringify(apiKey === undefined ? { provider } : { provider, api_key: apiKey }),
     }),
+  /** OmniAPI Pass：驗證邀請碼（不寫入設定） */
+  verifyPass: (code: string, baseUrl?: string) =>
+    req<PassVerifyResult>("/api/pass/verify", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(baseUrl ? { code, base_url: baseUrl } : { code }),
+    }),
+  /** OmniAPI Pass：驗證並啟用邀請碼（熱生效免重啟） */
+  activatePass: (code: string, baseUrl?: string, force = false) =>
+    req<PassActionResult>("/api/pass/activate", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ code, ...(baseUrl ? { base_url: baseUrl } : {}), ...(force ? { force: true } : {}) }),
+    }),
+  /** OmniAPI Pass：重新同步目前邀請碼餘額 */
+  refreshPass: () => req<PassActionResult>("/api/pass/refresh", { method: "POST" }),
+  /** OmniAPI Pass：暫停／恢復或更新體驗伺服器端點 */
+  patchPass: (body: { enabled?: boolean; base_url?: string }) =>
+    req<PassActionResult>("/api/pass", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+  /** OmniAPI Pass：移除邀請碼回到純個人 API Key */
+  deletePass: () => req<PassActionResult>("/api/pass", { method: "DELETE" }),
   tools: (refresh = false) => req<ToolsResponse>(`/api/tools${qs({ refresh: refresh ? "true" : undefined })}`),
+  toolInstallStatus: () => req<{ jobs: Record<string, ToolInstallJob> }>("/api/tools/install-status"),
+  installTool: (toolId: string) => req<ToolInstallJob>(`/api/tools/${encodeURIComponent(toolId)}/install`, { method: "POST" }),
+  syncToolsPath: () => req<ToolsResponse>("/api/tools/sync-path", { method: "POST" }),
   claudeMcp: () => req<ClaudeMcpStatus>("/api/claude-mcp"),
   /** 寫 ~/.claude.json（只在按了才呼叫）；檔案不存在或讀不懂回 409 */
   connectClaudeMcp: () => req<ClaudeMcpStatus>("/api/claude-mcp", { method: "POST" }),
+  mcpClients: () => req<McpClientsResponse>("/api/mcp-clients"),
+  connectMcpClient: (id: string) => req<McpClientItem>(`/api/mcp-clients/${encodeURIComponent(id)}`, { method: "POST" }),
+  connectDetectedMcpClients: () => req<McpClientsBatchResult>("/api/mcp-clients/connect-detected", { method: "POST" }),
   desktopAutostart: () => req<DesktopAutostart>("/api/desktop/autostart"),
   /** 開或關開機啟動（寫登錄的 Run 值；路徑由服務決定）；不是桌面版起的服務回 409 */
   setDesktopAutostart: (enabled: boolean) =>

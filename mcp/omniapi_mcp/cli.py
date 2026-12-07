@@ -343,24 +343,74 @@ def _desktop_app_running() -> bool:
 
 
 @app.command("mcp-config")
-def mcp_config(apply: bool = typer.Option(False, "--apply", help="Write the entry into ~/.claude.json"), host: str = typer.Option(DEFAULT_HOST), port: int = typer.Option(DEFAULT_PORT)) -> None:
-    """Show (or apply) the Claude Code MCP entry that points at the daemon.
+def mcp_config(
+    apply: bool = typer.Option(False, "--apply", help="Write the MCP entry into the selected client config(s)"),
+    client: str = typer.Option("claude_code", "--client", "-c", help="Client id (claude_code, antigravity, cursor, windsurf, codex, gemini_cli, vscode) or 'all' for all detected clients"),
+    list_clients: bool = typer.Option(False, "--status", "--list", help="List detected MCP clients and their connection status"),
+    host: str = typer.Option(DEFAULT_HOST),
+    port: int = typer.Option(DEFAULT_PORT),
+) -> None:
+    """Show or apply MCP client configuration pointing at this daemon."""
+    from .config import claude_mcp, mcp_clients
 
-    The same code backs ``POST /api/claude-mcp`` (``config/claude_mcp.py``)."""
-    from .config import claude_mcp
+    if list_clients:
+        data = mcp_clients.list_all(host, port)
+        for c in data["clients"]:
+            mark = "✓" if c["state"] == "connected" else ("•" if c["detected"] else " ")
+            typer.echo(f" {mark} {c['id']:<12} {c['name']:<18} [{c['state']}]  {c['path']}")
+        return
 
-    typer.echo(json.dumps({claude_mcp.ENTRY_NAME: claude_mcp.entry(host, port)}, indent=2))
+    if client == "all":
+        if not apply:
+            typer.echo(mcp_clients.snippets(host, port)["http_json"])
+            return
+        batch = mcp_clients.apply_all_detected(host, port)
+        if not batch["results"]:
+            typer.echo("no actionable detected MCP clients found")
+            return
+        for r in batch["results"]:
+            if r["ok"]:
+                typer.echo(f"{r['name']}: {r['state']}" + (" (updated)" if r["changed"] else " (unchanged)"))
+            else:
+                typer.echo(f"{r['name']}: skipped ({r.get('message')})", err=True)
+        return
+
+    if client == "claude_code":
+        typer.echo(json.dumps({claude_mcp.ENTRY_NAME: claude_mcp.entry(host, port)}, indent=2))
+        if not apply:
+            return
+        try:
+            res = claude_mcp.apply(host, port)
+        except claude_mcp.ClaudeConfigError as e:
+            typer.echo(str(e), err=True)
+            raise typer.Exit(1)
+        if not res["changed"]:
+            typer.echo(f"{res['path']} already has this entry; nothing changed")
+        elif res["backed_up"]:
+            typer.echo(f"applied to {res['path']} (previous entry backed up to {claude_mcp.backup_path()})")
+        else:
+            typer.echo(f"applied to {res['path']}")
+        return
+
+    if client not in mcp_clients.SPEC_BY_ID:
+        typer.echo(f"unknown client '{client}'; choose from: {', '.join(mcp_clients.SPEC_BY_ID)}, all", err=True)
+        raise typer.Exit(1)
+    spec = mcp_clients.SPEC_BY_ID[client]
+    if spec.kind == "toml":
+        typer.echo(f"[{spec.root_key}.{mcp_clients.ENTRY_NAME}]\nurl = \"{mcp_clients.mcp_url(host, port)}\"")
+    else:
+        typer.echo(json.dumps({spec.root_key: {mcp_clients.ENTRY_NAME: mcp_clients.expected_entry(spec, host, port)}}, indent=2))
     if not apply:
         return
     try:
-        res = claude_mcp.apply(host, port)
-    except claude_mcp.ClaudeConfigError as e:
+        res = mcp_clients.apply_client(client, host, port)
+    except mcp_clients.McpClientError as e:
         typer.echo(str(e), err=True)
         raise typer.Exit(1)
     if not res["changed"]:
         typer.echo(f"{res['path']} already has this entry; nothing changed")
     elif res["backed_up"]:
-        typer.echo(f"applied to {res['path']} (previous entry backed up to {claude_mcp.backup_path()})")
+        typer.echo(f"applied to {res['path']} (previous entry backed up)")
     else:
         typer.echo(f"applied to {res['path']}")
 
@@ -502,7 +552,6 @@ def works_cmd(
     from datetime import datetime
 
     _require_daemon(host, port)
-    _safe_console()
     if backfill:
         res = httpx.post(_api(host, port) + "/api/artifacts/backfill", params={"dry_run": dry_run}, timeout=300).json()
         verb = "would add" if res["dry_run"] else "added"
@@ -560,6 +609,11 @@ def _safe_console() -> None:
                 pass
 
 
+@app.callback()
+def _every_command() -> None:
+    _safe_console()
+
+
 @app.command()
 def chat(
     message: Optional[str] = typer.Argument(None, help="One message (quote it). Leave out for an interactive session."),
@@ -582,7 +636,6 @@ def chat(
 
     from .chat.cli_support import ApiError, ChatApi, ChatSession
 
-    _safe_console()
     if resume is not None and not resume.strip():
         typer.echo("--resume needs a conversation id (it was empty)", err=True)
         raise typer.Exit(2)

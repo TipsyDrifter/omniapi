@@ -1,5 +1,5 @@
 """Text completion tool — orchestrates the text providers (OpenAI, DeepSeek,
-Anthropic, Gemini, OpenRouter).
+xAI, MiniMax, Moonshot, Z.ai, Qwen, Mistral, Anthropic, Gemini, OpenRouter).
 
 Reads settings, initializes every configured provider, resolves tier aliases
 (``cheap`` / ``standard`` / ``strong``) through the model catalog and routes
@@ -16,9 +16,16 @@ from ..capabilities.text import (
     AnthropicTextProvider,
     DeepSeekTextProvider,
     GeminiTextProvider,
+    MiniMaxTextProvider,
+    MistralTextProvider,
+    MoonshotTextProvider,
+    OmniPassTextProvider,
     OpenAITextProvider,
     OpenRouterTextProvider,
+    QwenTextProvider,
     TextProvider,
+    XAITextProvider,
+    ZaiTextProvider,
 )
 from ..catalog import catalog
 from ..config.settings import Settings
@@ -30,6 +37,12 @@ logger = logging.getLogger(__name__)
 _PROVIDER_CLASSES: dict[str, type[TextProvider]] = {
     "openai": OpenAITextProvider,
     "deepseek": DeepSeekTextProvider,
+    "xai": XAITextProvider,
+    "minimax": MiniMaxTextProvider,
+    "moonshot": MoonshotTextProvider,
+    "zai": ZaiTextProvider,
+    "qwen": QwenTextProvider,
+    "mistral": MistralTextProvider,
     "anthropic": AnthropicTextProvider,
     "gemini": GeminiTextProvider,
     "openrouter": OpenRouterTextProvider,
@@ -43,6 +56,7 @@ class TextTool:
         self.settings = settings
         self._providers: list[TextProvider] = []
         self._by_key: dict[str, TextProvider] = {}
+        self._pass_provider: Optional[OmniPassTextProvider] = None
         self._init_providers()
 
     def _register(self, provider: TextProvider) -> None:
@@ -76,6 +90,22 @@ class TextTool:
                 )
             except Exception as e:
                 logger.error("Failed to init %s text provider: %s", key, e)
+        pass_cfg = getattr(self.settings, "omni_pass", None)
+        if pass_cfg and getattr(pass_cfg, "enabled", False) and getattr(pass_cfg, "code", ""):
+            try:
+                self._pass_provider = OmniPassTextProvider(
+                    ProviderConfig(
+                        api_key=pass_cfg.code,
+                        base_url=pass_cfg.base_url,
+                        timeout=pass_cfg.timeout,
+                        max_retries=pass_cfg.max_retries,
+                        enabled=pass_cfg.enabled,
+                    ),
+                    settings=self.settings,
+                )
+                logger.info("OmniAPI Pass text channel initialized")
+            except Exception as e:
+                logger.error("Failed to init OmniAPI Pass text channel: %s", e)
 
     # ------------------------------------------------------------ routing
     def _provider_for(self, model: str) -> Optional[TextProvider]:
@@ -110,13 +140,57 @@ class TextTool:
         return self._providers[0].DEFAULT_MODEL
 
     def available_models(self) -> list[str]:
+        from ..config.pass_channel import DEFAULT_PASS_MODELS, is_pass_usable, pass_state_for
+
         out: set[str] = set()
         for p in self._providers:
             out |= p.get_supported_models()
+        if self._pass_provider is not None and is_pass_usable(self.settings, "text"):
+            state = pass_state_for(self.settings) or {}
+            defs = state.get("default_models") or DEFAULT_PASS_MODELS
+            for tier in ("cheap", "standard", "strong"):
+                if defs.get(tier):
+                    out.add(defs[tier])
+            for m in state.get("allowed_models") or []:
+                if "/" in m:
+                    out.add(m)
         return sorted(out)
 
     def available_providers(self) -> list[str]:
-        return [p.PROVIDER_KEY for p in self._providers]
+        from ..config.pass_channel import is_pass_usable
+
+        out = [p.PROVIDER_KEY for p in self._providers]
+        if self._pass_provider is not None and is_pass_usable(self.settings, "text"):
+            out.insert(0, self._pass_provider.PROVIDER_KEY)
+        return out
+
+    def _pass_target(self, model: Optional[str]) -> Optional[str]:
+        from ..config.pass_channel import resolve_pass_text_model
+
+        if self._pass_provider is None:
+            return None
+        return resolve_pass_text_model(model, self.settings)
+
+    def _byok_route_optional(self, model: Optional[str], *, strict: bool) -> Optional[tuple[str, TextProvider]]:
+        """Resolve ``model`` against BYOK providers only, returning None if unavailable."""
+        if not self._providers:
+            return None
+        if strict:
+            target = (catalog.resolve(model) or model) if model else self._default_model()
+        else:
+            target = catalog.resolve(model) or self._default_model()
+        provider = self._provider_for(target) if target else None
+        if not provider:
+            return None
+        return str(target), provider
+
+    def _is_pass_configured_exhausted(self) -> bool:
+        from ..config.pass_channel import pass_state_for
+
+        if self._pass_provider is None:
+            return False
+        st = pass_state_for(self.settings)
+        return bool(st and st.get("status") == "exhausted")
 
     # ------------------------------------------------------------ complete
     async def complete(
@@ -134,7 +208,8 @@ class TextTool:
         each provider drops the ones it does not understand.
         """
         from ..capabilities.echo import is_echo_model
-        from ..devmode import refuse_if_offline
+        from ..config.pass_channel import PassExhaustedError, publish_pass_event
+        from ..devmode import offline, refuse_if_offline
 
         if is_echo_model(model):  # development stand-in: no vendor call
             echo_model, echo = self.route(model)
@@ -143,17 +218,57 @@ class TextTool:
             r = await echo.complete(echo_model, messages)
             return {"text": r.text, "model": r.model, "requested_model": model, "provider": "echo", "reasoning": r.reasoning,
                     "finish_reason": r.finish_reason, "tool_calls": None, "usage": r.usage, "cost_usd": 0.0, "deprecated": None}
+
+        requested = model
+        if messages is None:
+            messages = []
+            if system:
+                messages.append({"role": "system", "content": system})
+            messages.append({"role": "user", "content": prompt or ""})
+        clean = {k: v for k, v in params.items() if v is not None}
+
+        # Pass-first routing (1.5-M4): use OmniAPI Pass whenever usable; on 402 fall back to BYOK
+        pass_model = self._pass_target(model)
+        pass_fallback = False
+        if pass_model and self._pass_provider is not None:
+            try:
+                result = await self._pass_provider.complete(pass_model, messages, **clean)
+                cost = result.cost_usd
+                if cost is None:
+                    cost = catalog.estimate_text_cost(pass_model, result.usage)
+                return {
+                    "text": result.text,
+                    "model": result.model,
+                    "requested_model": requested,
+                    "provider": result.metadata.get("provider") or self._pass_provider.PROVIDER_KEY,
+                    "reasoning": result.reasoning,
+                    "finish_reason": result.finish_reason,
+                    "tool_calls": result.tool_calls,
+                    "usage": result.usage,
+                    "cost_usd": cost,
+                    "deprecated": None,
+                    "via_pass": True,
+                }
+            except PassExhaustedError:
+                byok = self._byok_route_optional(model, strict=False)
+                if not byok or offline():
+                    raise
+                pass_fallback = True
+                publish_pass_event(
+                    self.settings,
+                    "pass.fallback",
+                    {"modality": "text", "provider": byok[1].PROVIDER_KEY, "model": byok[0]},
+                )
+        elif self._is_pass_configured_exhausted() and not self._providers:
+            raise PassExhaustedError("這組試玩邀請碼的體驗額度已用完，請至設定頁補上個人 API Key 或更換邀請碼。")
+
         refuse_if_offline(f"text model '{model or 'default'}'")
 
         if not self._providers:
             raise RuntimeError(
-                "No text provider is configured. Set PROVIDERS__OPENAI__API_KEY, "
-                "PROVIDERS__ANTHROPIC__API_KEY, PROVIDERS__DEEPSEEK__API_KEY, "
-                "PROVIDERS__GEMINI__API_KEY or PROVIDERS__OPENROUTER__API_KEY "
-                "(with the matching __ENABLED=true)."
+                "No text provider is configured. Set a provider API key or activate an OmniAPI Pass invite code."
             )
 
-        requested = model
         target_model = catalog.resolve(model) or self._default_model()
         provider = self._provider_for(target_model) if target_model else None
         if not provider:
@@ -172,13 +287,6 @@ class TextTool:
                 f"; use {entry.replacement}" if entry.replacement else "",
             )
 
-        if messages is None:
-            messages = []
-            if system:
-                messages.append({"role": "system", "content": system})
-            messages.append({"role": "user", "content": prompt or ""})
-
-        clean = {k: v for k, v in params.items() if v is not None}
         result = await provider.complete(target_model, messages, **clean)
 
         cost = result.cost_usd
@@ -196,6 +304,7 @@ class TextTool:
             "usage": result.usage,
             "cost_usd": cost,
             "deprecated": bool(entry and entry.status == "deprecated") or None,
+            **({"pass_fallback": True} if pass_fallback else {}),
         }
 
     # ------------------------------------------------------------ stream (chat)
@@ -208,6 +317,7 @@ class TextTool:
         model on purpose, answering with another one would be a lie.
         """
         from ..capabilities.echo import EchoTextProvider, echo_enabled, is_echo_model
+        from ..config.pass_channel import PassExhaustedError
 
         if is_echo_model(model):
             if not echo_enabled():
@@ -215,11 +325,19 @@ class TextTool:
             if "echo" not in self._by_key:
                 self._by_key["echo"] = EchoTextProvider()
             return str(model), self._by_key["echo"]
+
+        pass_model = self._pass_target(model)
+        if pass_model and self._pass_provider is not None:
+            return pass_model, self._pass_provider
+
+        if self._is_pass_configured_exhausted() and not self._providers:
+            raise PassExhaustedError("這組試玩邀請碼的體驗額度已用完，請至設定頁補上個人 API Key 或更換邀請碼。")
+
         from ..devmode import refuse_if_offline
 
         refuse_if_offline(f"text model '{model or 'default'}'")
         if not self._providers:
-            raise RuntimeError("No text provider is configured (set a PROVIDERS__<NAME>__API_KEY).")
+            raise RuntimeError("No text provider is configured (set a provider API key or activate OmniAPI Pass).")
         target = (catalog.resolve(model) or model) if model else self._default_model()
         provider = self._provider_for(target) if target else None
         if not provider:
@@ -244,31 +362,62 @@ class TextTool:
         ``replay`` is what the vendor needs back with them on a later request
         (Anthropic's signed thinking), private keys to merge into the stored
         assistant message's provider form; ``None`` when there is nothing."""
+        from ..config.pass_channel import PassExhaustedError, publish_pass_event
+        from ..devmode import offline
+
         target_model, provider = self.route(model)
         clean = {k: v for k, v in params.items() if v is not None}
-        async for piece in provider.stream(target_model, messages, **clean):
-            if piece.get("type") != "done":
-                yield piece
-                continue
-            result = piece["result"]
-            cost = result.cost_usd
-            if cost is None:
-                cost = catalog.estimate_text_cost(target_model, result.usage)
-            yield {
-                "type": "done",
-                "text": result.text,
-                "model": result.model or target_model,
-                "requested_model": model,
-                "provider": result.metadata.get("provider") or provider.PROVIDER_KEY,
-                "reasoning": result.reasoning,
-                "finish_reason": result.finish_reason,
-                "usage": result.usage,
-                "cost_usd": cost,
-                "tool_calls": result.tool_calls,
-                "replay": (result.metadata or {}).get("replay"),
-            }
+        pass_fallback = False
+        emitted = False
+
+        async def _consume(t_model: str, prov: TextProvider):
+            nonlocal emitted
+            async for piece in prov.stream(t_model, messages, **clean):
+                if piece.get("type") != "done":
+                    emitted = True
+                    yield piece
+                    continue
+                result = piece["result"]
+                cost = result.cost_usd
+                if cost is None:
+                    cost = catalog.estimate_text_cost(t_model, result.usage)
+                yield {
+                    "type": "done",
+                    "text": result.text,
+                    "model": result.model or t_model,
+                    "requested_model": model,
+                    "provider": result.metadata.get("provider") or prov.PROVIDER_KEY,
+                    "reasoning": result.reasoning,
+                    "finish_reason": result.finish_reason,
+                    "usage": result.usage,
+                    "cost_usd": cost,
+                    "tool_calls": result.tool_calls,
+                    "replay": (result.metadata or {}).get("replay"),
+                    **({"via_pass": True} if prov is self._pass_provider else {}),
+                    **({"pass_fallback": True} if pass_fallback else {}),
+                }
+
+        try:
+            async for item in _consume(target_model, provider):
+                yield item
+        except PassExhaustedError:
+            if emitted or provider is not self._pass_provider:
+                raise
+            byok = self._byok_route_optional(model, strict=False)
+            if not byok or offline():
+                raise
+            pass_fallback = True
+            publish_pass_event(
+                self.settings,
+                "pass.fallback",
+                {"modality": "text", "provider": byok[1].PROVIDER_KEY, "model": byok[0]},
+            )
+            async for item in _consume(byok[0], byok[1]):
+                yield item
 
     async def close(self) -> None:
         for provider in self._providers:
             if hasattr(provider, "close"):
                 await provider.close()
+        if self._pass_provider is not None:
+            await self._pass_provider.close()

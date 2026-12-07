@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { ModelPicker } from "@/components/dispatch";
 import { SendKeyCap, SendKeyOptions } from "@/components/SendKeyMenu";
+import { EFFORT_INFO, effortsOf } from "@/lib/catalog";
 import { isSendKey, sendHint, useSendKey } from "@/lib/sendKey";
 import type { OutgoingAttachment } from "@/store/chat";
 import ChatComposer from "./ChatComposer";
@@ -16,6 +17,9 @@ export interface ChatDockProps {
   /** 下一則會用的模型（等級別名或 id） */
   model: string;
   onModel: (m: string) => void;
+  /** 思考強度（空字串＝預設） */
+  effort?: string;
+  onEffort?: (v: string) => void;
   /** 目前的 system prompt（空字串＝無） */
   system: string;
   /** 儲存 system prompt；丟錯就把原因顯示在編輯區 */
@@ -33,13 +37,13 @@ export interface ChatDockProps {
   priorImages?: number;
 }
 
-type Pop = null | "model" | "system" | "key";
+type Pop = null | "model" | "effort" | "system" | "key";
 
 // 「含長尾」的勾選：整個分頁記住就好
 let longtailMemo = false;
 
 export default function ChatDock(props: ChatDockProps) {
-  const { model, onModel, system, onSystem, systemMode, live, onSend, onStop, notices = [], blocked, autoFocus, priorImages = 0 } = props;
+  const { model, onModel, effort = "", onEffort, system, onSystem, systemMode, live, onSend, onStop, notices = [], blocked, autoFocus, priorImages = 0 } = props;
   const [pop, setPop] = useState<Pop>(null);
   const [longtail, setLongtail] = useState(longtailMemo);
   const [sendKey] = useSendKey();
@@ -50,6 +54,8 @@ export default function ChatDock(props: ChatDockProps) {
   const vision = caps.vision;
   // 1.2-M4：會不會用工具（不會＝聊天裡不會有生成提議）；清單還沒讀到不顯示；目錄不認得的同後端當成不會
   const tools = caps.tools;
+  const efforts = effortsOf(r.entry);
+  const activeEffort = effort && efforts.includes(effort) ? effort : "";
   const nogenTip = useId();
   const boxRef = useRef<HTMLDivElement>(null);
 
@@ -100,6 +106,46 @@ export default function ChatDock(props: ChatDockProps) {
             <p className="cs-note">換了只影響下一則以後，不用先存；每則回覆都會標明是哪個模型答的。聊天可用所有文字模型，不受 harness 限制。</p>
           </div>
         ) : null}
+        {pop === "effort" && onEffort && efforts.length > 0 ? (
+          <div className="cs-pop ce-pop" role="dialog" aria-label="思考強度">
+            <div className="ce-title">
+              <b>思考強度</b>
+              <small>僅影響支援推理的模型，不拆開模型清單</small>
+            </div>
+            <div className="ce-opts" role="listbox" aria-label="思考強度檔位">
+              <button
+                type="button"
+                role="option"
+                aria-selected={!activeEffort}
+                onClick={() => {
+                  onEffort("");
+                  setPop(null);
+                }}
+              >
+                <span className="code">預設</span>
+                <span>交由模型或供應商預設決定</span>
+              </button>
+              {efforts.map((lv) => {
+                const info = EFFORT_INFO[lv];
+                return (
+                  <button
+                    key={lv}
+                    type="button"
+                    role="option"
+                    aria-selected={activeEffort === lv}
+                    onClick={() => {
+                      onEffort(lv);
+                      setPop(null);
+                    }}
+                  >
+                    <span className="code">{lv}</span>
+                    <span>{info ? `${info.short} · ${info.note}` : lv}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ) : null}
         {pop === "system" ? <SystemEditor value={system} mode={systemMode} onSave={onSystem} onClose={() => setPop(null)} /> : null}
         {pop === "key" ? (
           <div className="cs-pop ck-pop" role="dialog" aria-label="送出鍵">
@@ -115,6 +161,15 @@ export default function ChatDock(props: ChatDockProps) {
               {pop === "model" ? "▾" : "▴"}
             </span>
           </button>
+          {onEffort && efforts.length > 0 ? (
+            <button type="button" className="cs-btn ce-btn" aria-expanded={pop === "effort"} aria-haspopup="dialog" onClick={() => toggle("effort")} title="切換推理思考強度">
+              <span className="cs-k">思考</span>
+              <span className="code">{activeEffort || "預設"}</span>
+              <span className="cs-car" aria-hidden="true">
+                {pop === "effort" ? "▾" : "▴"}
+              </span>
+            </button>
+          ) : null}
           {tools === false ? (
             <span className="tipw up">
               <span className="cs-nogen" tabIndex={0} aria-describedby={nogenTip}>

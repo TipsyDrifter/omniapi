@@ -45,12 +45,13 @@ class RunSpec:
     dispatcher: Optional[str] = None
     system_append: Optional[str] = None
     auth: Optional[str] = None           # Claude models: None/"subscription" (default) | "api"
+    effort: Optional[str] = None         # reasoning effort: low | medium | high | xhigh | max
     extra: dict[str, Any] = field(default_factory=dict)
 
     # filled by the registry
     resolved_model: Optional[str] = None
     provider: Optional[str] = None
-    endpoint: Optional[str] = None       # claude harness: anthropic | deepseek | openrouter
+    endpoint: Optional[str] = None       # claude harness: anthropic | deepseek | minimax | moonshot | zai | openrouter
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

@@ -16,17 +16,31 @@ from .events import RunSpec
 
 logger = logging.getLogger(__name__)
 
+VALID_EFFORTS = ("low", "medium", "high", "xhigh", "max")
+
 # provider → (harness, claude-endpoint key)
-_PROVIDER_ROUTE: dict[str, tuple[str, Optional[str]]] = {
+_PROVIDER_ROUTE: dict[str, tuple[Optional[str], Optional[str]]] = {
     "anthropic": ("claude", "anthropic"),
     "deepseek": ("claude", "deepseek"),
+    "minimax": ("claude", "minimax"),
+    "moonshot": ("claude", "moonshot"),
+    "zai": ("claude", "zai"),
     "openrouter": ("claude", "openrouter"),
     "openai": ("codex", None),
     "google": ("gemini", None),
+    "xai": (None, None),
+    "qwen": (None, None),
+    "mistral": (None, None),
 }
 
 # our provider key → the vendor prefix OpenRouter uses for the same model (openai/gpt-6-sol)
-_OPENROUTER_VENDOR = {"openai": "openai", "google": "google"}
+_OPENROUTER_VENDOR = {
+    "openai": "openai",
+    "google": "google",
+    "xai": "x-ai",
+    "qwen": "qwen",
+    "mistral": "mistralai",
+}
 
 # DeepSeek's Anthropic endpoint maps claude aliases to its models (official):
 # claude-haiku/sonnet → deepseek-flash, claude-opus → deepseek-v4-pro.
@@ -60,7 +74,10 @@ class HarnessRegistry:
         """The claude entry of ``/api/harnesses``: usable only when the CLI is found AND at
         least one endpoint has credentials. ``reason`` (Chinese, for the board) says which
         part is missing; ``cli_reason`` is the lookup's own English detail."""
-        endpoints = {k: self._provider_configured(k) for k in ("anthropic", "anthropic-api", "deepseek", "openrouter")}
+        endpoints = {
+            k: self._provider_configured(k)
+            for k in ("anthropic", "anthropic-api", "deepseek", "minimax", "moonshot", "zai", "openrouter")
+        }
         cli = self.claude_cli()
         out: dict[str, Any] = {
             "name": "Claude Code",
@@ -75,11 +92,16 @@ class HarnessRegistry:
             out["reason"] = "沒有裝 Claude Code（找不到 claude.exe）"
             out["cli_reason"] = cli.reason
         elif not any(endpoints.values()):
-            out["reason"] = "沒有登入 Claude Code，也沒有設定 Anthropic／DeepSeek／OpenRouter 的 key"
+            out["reason"] = "沒有登入 Claude Code，也沒有設定 Anthropic／DeepSeek／MiniMax／Moonshot／Z.ai／OpenRouter 的 key"
         return out
 
     def resolve(self, spec: RunSpec) -> RunSpec:
         """Fill resolved_model / provider / harness / endpoint on the spec."""
+        if spec.effort is not None:
+            eff = str(spec.effort).strip().lower()
+            if eff not in VALID_EFFORTS:
+                raise ValueError(f"Unknown effort '{spec.effort}' ({' | '.join(VALID_EFFORTS)})")
+            spec.effort = eff
         if spec.harness == "replay" or (spec.model or "").startswith("replay"):
             # development-only: re-emit a stored run, no model call, no billing
             from .replay import replay_enabled
@@ -129,11 +151,22 @@ class HarnessRegistry:
                 model, provider = gateway_id, "openrouter"
             elif spec.harness != harness:
                 # Codex speaks only to OpenAI, Gemini CLI only to Google: no gateway for those.
+                hint = (
+                    f"Use '{harness}' or 'claude' (through OpenRouter)."
+                    if harness and endpoint is None
+                    else "Use 'claude' (through OpenRouter)."
+                    if endpoint is None
+                    else f"Use '{harness}'."
+                )
                 raise ValueError(
-                    f"The {spec.harness} harness cannot run '{model}' (a {provider} model). "
-                    f"Use '{harness}'" + (" or 'claude' (through OpenRouter)." if endpoint is None else ".")
+                    f"The {spec.harness} harness cannot run '{model}' (a {provider} model). {hint}"
                 )
             harness = spec.harness
+        elif harness is None:
+            raise ValueError(
+                f"'{model}' ({provider}) has no native agent harness; "
+                "specify harness='claude' to run it through OpenRouter, or pick an OpenRouter 'vendor/model' id."
+            )
         if endpoint == "anthropic" and (spec.auth or "").lower() == "api":
             endpoint = "anthropic-api"
         if harness == "claude" and endpoint and not self._provider_configured(endpoint):

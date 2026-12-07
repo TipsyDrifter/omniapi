@@ -1,31 +1,65 @@
 <!doctype html>
-<html lang="zh-Hant" data-theme="d3">
+<html lang="zh-Hant" data-style="riso" data-scheme="light" data-theme="d3" data-chat-width="standard">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <title>OmniAPI 派工中心</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <!-- D3 主題字型（THEME.md §2.1）：Bricolage Grotesque／IBM Plex Mono／LXGW WenKai TC／Noto Sans TC／Noto Serif TC -->
-    <link
-      href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,300..800&family=IBM+Plex+Mono:wght@400;500;600&family=LXGW+WenKai+TC:wght@300;400;700&family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@500;900&display=swap"
-      rel="stylesheet"
-    />
-    <!-- I2 候選主題字型：Shippori Mincho B1／Iansui／Cormorant Garamond／JetBrains Mono -->
-    <link
-      href="https://fonts.googleapis.com/css2?family=Shippori+Mincho+B1:wght@400;500;700&family=Iansui&family=Cormorant+Garamond:ital,wght@0,500;1,500&family=JetBrains+Mono:wght@400;500;600&display=swap"
-      rel="stylesheet"
-    />
+    <title>OmniAPI 制作所</title>
     <script>
-      // 主題在 React 掛載前就套上，避免閃一下預設主題
+      // 排在外部字型 <link> 之前同步執行：零網路等待即刻套上 data-style / data-scheme，徹底杜絕深色模式閃白畫面
       try {
-        // ?theme=i2 可指定主題（分享連結、截圖用），指定過的會記住
-        var q = new URLSearchParams(location.search).get("theme");
-        var t = q || localStorage.getItem("omniapi.theme");
-        if (t) document.documentElement.setAttribute("data-theme", t);
-        if (q) localStorage.setItem("omniapi.theme", q);
+        var sp = new URLSearchParams(location.search);
+        var qTheme = sp.get("theme");
+        var qStyle = sp.get("style");
+        var qMode = sp.get("mode");
+        var legacy = localStorage.getItem("omniapi.theme");
+        var style = qStyle || localStorage.getItem("omniapi.style");
+        var mode = qMode || localStorage.getItem("omniapi.mode");
+        var chatWidth = sp.get("chatWidth") || localStorage.getItem("omniapi.chatWidth");
+
+        // 相容舊版 ?theme=d3|i2 或舊版 localStorage("omniapi.theme")
+        if (qTheme === "i2") { style = "kyo"; mode = mode || "light"; }
+        else if (qTheme === "d3") { style = "riso"; mode = mode || "light"; }
+        else if (qTheme === "riso-dark") { style = "riso"; mode = "dark"; }
+        else if (qTheme === "kyo-light") { style = "kyo"; mode = "light"; }
+        else if (qTheme === "kyo-dark") { style = "kyo"; mode = "dark"; }
+        else if (qTheme === "studio-light") { style = "studio"; mode = "light"; }
+        else if (qTheme === "studio-dark") { style = "studio"; mode = "dark"; }
+        else if (!style && legacy) {
+          style = legacy === "i2" ? "kyo" : "riso";
+          if (!mode) mode = "light";
+        }
+
+        if (style !== "riso" && style !== "kyo" && style !== "studio") style = "riso";
+        if (mode !== "light" && mode !== "dark" && mode !== "system") mode = "system";
+        if (chatWidth !== "standard" && chatWidth !== "wide" && chatWidth !== "full") chatWidth = "standard";
+
+        if (qStyle) localStorage.setItem("omniapi.style", style);
+        if (qMode) localStorage.setItem("omniapi.mode", mode);
+        if (sp.get("chatWidth")) localStorage.setItem("omniapi.chatWidth", chatWidth);
+
+        var sysDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+        var scheme = mode === "system" ? (sysDark ? "dark" : "light") : mode;
+        var themeId = style === "riso" && scheme === "light" ? "d3" : style + "-" + scheme;
+
+        var root = document.documentElement;
+        root.setAttribute("data-style", style);
+        root.setAttribute("data-scheme", scheme);
+        root.setAttribute("data-theme", themeId);
+        root.setAttribute("data-chat-width", chatWidth);
       } catch (e) {}
     </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <!-- 孔版印務字型：Bricolage Grotesque／IBM Plex Mono／LXGW WenKai TC／Noto Sans TC／Noto Serif TC -->
+    <link
+      href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,300..800&family=IBM+Plex+Mono:wght@400;500;600&family=LXGW+WenKai+TC:wght@300;400;700&family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@500;600;700;900&display=swap"
+      rel="stylesheet"
+    />
+    <!-- 京・霜月 與 現代素箋字型：Shippori Mincho B1／IBM Plex Sans／JetBrains Mono -->
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Shippori+Mincho+B1:wght@400;500;700;800&display=swap"
+      rel="stylesheet"
+    />
   </head>
   <body>
     <div id="root"></div>

@@ -16,7 +16,7 @@ export default function BoardPage() {
       {error ? (
         <section className="wrap" style={{ paddingTop: 22 }}>
           <div className="warn">
-            <b>連不上 daemon</b>：{error}。看板需要 <span className="code">omni serve</span> 在 127.0.0.1:7788 跑著；連上後會自動接續。
+            <b>尚未連上本機服務</b>：{error}。請確認桌面版或背景服務（<span className="code">omni serve</span>）正在運行，連上後會自動接續。
           </div>
         </section>
       ) : null}

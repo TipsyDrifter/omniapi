@@ -36,7 +36,10 @@ def _settings(**keys: bool):
     """Providers with a key exactly where ``keys`` says True."""
     def slot(on: bool):
         return NS(enabled=on, api_key=FAKE_KEY if on else "", base_url=None, timeout=30, max_retries=0, organization=None)
-    names = ("openai", "gemini", "deepseek", "anthropic", "openrouter", "elevenlabs", "kie")
+    names = (
+        "openai", "gemini", "deepseek", "xai", "minimax", "moonshot",
+        "zai", "qwen", "mistral", "anthropic", "openrouter", "elevenlabs", "kie",
+    )
     return NS(providers=NS(**{n: slot(keys.get(n, False)) for n in names}))
 
 
@@ -81,9 +84,9 @@ def test_preview_aliases_are_hidden_and_closed_models_stay_closed(cat):
     # Google closed gemini-2.5-flash-image: the curated row says so, the OpenRouter copy follows
     old = cat.openrouter_image("google/gemini-2.5-flash-image")
     assert old.status == "retired" and "google/gemini-2.5-flash-image" not in ids
-    # a deprecated OpenAI model keeps its shutdown date on the OpenRouter copy
+    # a retired OpenAI model keeps its status and shutdown date on the OpenRouter copy
     gi1 = cat.openrouter_image("openai/gpt-image-1")
-    assert gi1.status == "deprecated" and gi1.shutdown == cat.get("gpt-image-1", "openai").shutdown
+    assert gi1.status == "retired" and gi1.shutdown == cat.get("gpt-image-1", "openai").shutdown
 
 
 def test_a_same_named_chat_model_and_image_model_live_side_by_side(cat):

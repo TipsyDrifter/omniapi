@@ -29,7 +29,10 @@ def _claude_cli_present(monkeypatch):
 def _settings(**enabled):
     """Minimal settings double: providers with api keys for the given names."""
     provs = {}
-    for name in ("openai", "gemini", "deepseek", "anthropic", "openrouter", "elevenlabs", "kie"):
+    for name in (
+        "openai", "gemini", "deepseek", "xai", "minimax", "moonshot",
+        "zai", "qwen", "mistral", "anthropic", "openrouter", "elevenlabs", "kie",
+    ):
         provs[name] = SimpleNamespace(enabled=enabled.get(name, False), api_key="k-" + name if enabled.get(name) else "")
     return SimpleNamespace(providers=SimpleNamespace(**provs), search=SimpleNamespace(tavily_api_key="", enabled=True))
 

@@ -46,6 +46,7 @@ export interface RunMeta {
   requested_model?: string;
   provider?: string;
   endpoint?: string;
+  effort?: string | null;
   yolo?: boolean;
   search?: boolean;
   max_turns?: number | null;
@@ -93,21 +94,37 @@ export interface RunDetail extends Run {
   events: EventRow[];
 }
 
+export type CostPeriod = "today" | "month" | "7d" | "30d" | "90d" | "all" | "custom";
+
+export interface CostsQuery {
+  days?: number;
+  period?: CostPeriod;
+  start?: string;
+  end?: string;
+}
+
 /** GET /api/costs */
 export interface Costs {
   days: number;
-  /** 聊天・生成帳（calls 表；畫面上 2026-09-30 前叫「工具呼叫帳」） */
-  /** cost_estimated（1.4.1）：這個合計含照單價預估的那幾筆 */
+  period?: string;
+  start_date?: string;
+  end_date?: string;
+  since?: number;
+  until?: number | null;
+  /** 聊天・生成帳（calls 表） */
   total: { cost: number; n: number; cost_estimated?: boolean };
   by_model: { model: string; n: number; cost: number; cost_estimated?: boolean }[];
+  by_modality?: { modality: string; label: string; n: number; cost: number; cost_estimated?: boolean }[];
+  by_modality_model?: { modality: string; model: string; n: number; cost: number; cost_estimated?: boolean }[];
   by_day: { day: string; n: number; cost: number; cost_estimated?: boolean }[];
-  /** 派工帳（runs 表）：M4 後端加入；舊 daemon 沒有這欄，前端要能退回用 runs 自己算 */
+  /** 派工帳（runs 表） */
   runs?: RunsLedger;
 }
 
 export interface RunsLedger {
   total: { cost: number; n: number; unreported: number };
   by_harness: { harness: string; n: number; cost: number | null; unreported: number }[];
+  by_model?: { model: string; harness: string | null; n: number; cost: number | null; unreported: number }[];
   by_day: { day: string; n: number; cost: number }[];
 }
 
@@ -181,8 +198,35 @@ export interface ServiceInfo {
 
 /* ---------------- 1.3-M4 設定頁（GET/PATCH /api/settings）：任何情況都沒有完整的 key ---------------- */
 
-export type Slot = "openai" | "anthropic" | "gemini" | "deepseek" | "openrouter" | "elevenlabs" | "kie";
-export const SLOTS: readonly Slot[] = ["openai", "anthropic", "gemini", "deepseek", "openrouter", "elevenlabs", "kie"];
+export type Slot =
+  | "openai"
+  | "anthropic"
+  | "gemini"
+  | "deepseek"
+  | "xai"
+  | "minimax"
+  | "moonshot"
+  | "zai"
+  | "qwen"
+  | "mistral"
+  | "openrouter"
+  | "elevenlabs"
+  | "kie";
+export const SLOTS: readonly Slot[] = [
+  "openai",
+  "anthropic",
+  "gemini",
+  "deepseek",
+  "xai",
+  "minimax",
+  "moonshot",
+  "zai",
+  "qwen",
+  "mistral",
+  "openrouter",
+  "elevenlabs",
+  "kie",
+];
 
 /** 一把 key 的連線狀況（最近一次列模型或測試）；沒有 key 時整個是 null */
 export interface ProviderHealth {
@@ -228,11 +272,68 @@ export interface SettingsProvider {
 /** 設定頁的「預設模型」：聊天、派工，加上每一種生成模態 */
 export type DefaultKind = "chat" | "dispatch" | GenKind;
 
+export interface PassStateInfo {
+  ok: boolean;
+  status: "active" | "exhausted" | "expired" | "revoked" | "invalid" | "error" | string;
+  label: string;
+  budget_usd: number | null;
+  spent_usd: number | null;
+  remaining_usd: number | null;
+  modalities: ("text" | "image" | "video")[];
+  allowed_models: string[];
+  default_models: Record<string, string>;
+  expires_at: string | null;
+  checked_at: number | null;
+  simulated?: boolean;
+  message?: string | null;
+  reason?: string | null;
+}
+
+export interface PassView {
+  configured: boolean;
+  enabled: boolean;
+  active: boolean;
+  ui_status: "unconfigured" | "active" | "low" | "exhausted" | "paused" | "invalid" | "expired" | "revoked" | string;
+  code: {
+    set: boolean;
+    last4: string | null;
+    prefix: string | null;
+    source: "settings" | "env" | null;
+  };
+  base_url: string;
+  base_url_source: "settings" | "env" | "default";
+  default_base_url: string;
+  state: PassStateInfo | null;
+  usable: { text: boolean; image: boolean; video: boolean };
+  low_quota: boolean;
+}
+
+export interface PassVerifyResult extends PassStateInfo {
+  code: { set: boolean; last4: string | null; prefix: string | null };
+  base_url: string;
+}
+
+export interface PassActionResult {
+  ok: boolean;
+  verification?: PassVerifyResult;
+  pass: PassView;
+  settings?: SettingsView;
+}
+
+export interface PassFallbackNotice {
+  modality: string;
+  provider: string;
+  model: string;
+  at: number;
+}
+
 export interface SettingsView {
   path: string;
   env_file: string | null;
   restart_required: string[];
   providers: Record<Slot, SettingsProvider>;
+  /** 1.5-M4：OmniAPI Pass 試玩邀請碼與官方配額通道 */
+  pass?: PassView;
   tiers: Record<string, { model: string; source: "settings" | "env" | "catalog"; catalog: string }>;
   defaults: Record<DefaultKind, { model: string | null; source: "settings" | "env" | "default" }>;
   /** 1.4-M3：影片的設定（MCP／CLI 的單支上限、最長等待、不等了之後要不要繼續收） */
@@ -287,6 +388,22 @@ export interface TestKeyResult {
   credits?: number | null;
 }
 
+export interface ToolInstallAction {
+  kind: "download_portable" | "script" | "npm" | "winget" | "terminal_login" | string;
+  label: string;
+  requires_node?: boolean;
+  note?: string | null;
+}
+
+export interface ToolInstallJob {
+  tool_id: string;
+  state: "running" | "done" | "launched" | "error";
+  message: string;
+  log_tail?: string;
+  started_at?: number;
+  finished_at?: number | null;
+}
+
 export interface ExternalTool {
   id: "node" | "ffmpeg" | "claude_code" | "claude_login" | "codex" | "gemini_cli" | string;
   name: string;
@@ -298,6 +415,7 @@ export interface ExternalTool {
   affects: string;
   features: string[];
   install: { method: string; command: string | null; note?: string | null }[];
+  install_action?: ToolInstallAction | null;
   source: string | null;
 }
 
@@ -318,6 +436,43 @@ export interface ClaudeMcpStatus {
   message?: string;
   changed?: boolean;
   backed_up?: boolean;
+}
+
+export type McpClientState = "connected" | "other" | "missing" | "no_config" | "not_installed" | "unreadable";
+
+export interface McpClientItem {
+  id: string;
+  name: string;
+  note: string;
+  kind: "json" | "toml";
+  path: string;
+  detected: boolean;
+  can_create_file: boolean;
+  will_create_file?: boolean;
+  entry_name: string;
+  expected: Record<string, string>;
+  entry: { type: string; url?: string; command?: string } | null;
+  backup: string | null;
+  reload_hint: string;
+  state: McpClientState;
+  message?: string;
+  changed?: boolean;
+  backed_up?: boolean;
+}
+
+export interface McpClientsResponse {
+  url: string;
+  entry_name: string;
+  sandbox_isolated: boolean;
+  clients: McpClientItem[];
+  summary: { total: number; detected: number; connected: number; actionable: number };
+  snippets: { url: string; http_json: string; http_type_json: string; stdio_json: string };
+}
+
+export interface McpClientsBatchResult extends McpClientsResponse {
+  results: { id: string; name: string; ok: boolean; changed?: boolean; backed_up?: boolean; state?: McpClientState; reason?: string; message?: string }[];
+  changed_ids: string[];
+  changed_count: number;
 }
 
 /* ---------------- 事件匯流排（/ws 與 /api/events 同一種形狀） ---------------- */
@@ -370,11 +525,16 @@ export interface ModelEntry {
   /** false = listed in the catalogue but not wired up in this version */
   implemented?: boolean;
   id: string;
+  /** 正規化跨通道共用鍵（去 vendor/ 前綴、去 :thinking 等後綴、. 轉 -），供模型挑選器預設去重 */
+  canonical_id?: string;
   provider: string;
   modality: string;
   name?: string;
   /** current／deprecated＝整理過的名單（deprecated＝官方已公告關閉日）；discovered＝各家 /models 即時抓到、還沒整理的 */
   status: "current" | "discovered" | "deprecated" | "retired" | string;
+  /** 1.5-M4：由 OmniAPI Pass 體驗通道提供或優先代付 */
+  via_pass?: boolean;
+  pass_tier?: string;
   /** 官方公告的關閉日 YYYY-MM-DD */
   shutdown?: string;
   replacement?: string;
@@ -383,8 +543,8 @@ export interface ModelEntry {
   harness?: Harness | string | null;
   /** USD / 百萬 token */
   pricing?: { input?: number; output?: number; cached_input?: number; note?: string; [k: string]: unknown } | null;
-  /** 1.2-M5：pdf／audio＝原樣收 PDF／音訊（保證是布林） */
-  capabilities?: { tools?: boolean; reasoning?: boolean; vision?: boolean; pdf?: boolean; audio?: boolean; [k: string]: unknown } | null;
+  /** 1.2-M5：pdf／audio＝原樣收 PDF／音訊（保證是布林）；efforts＝支援的思考強度檔位 */
+  capabilities?: { tools?: boolean; reasoning?: boolean; vision?: boolean; pdf?: boolean; audio?: boolean; efforts?: string[]; [k: string]: unknown } | null;
   context?: number | null;
   aliases?: string[];
   note?: string;
@@ -397,7 +557,54 @@ export interface ModelEntry {
   popularity?: Record<string, number>;
   rank?: number;
   rank_badge?: RankBadgeInfo;
+  aa_metrics?: AAMetrics | null;
   [k: string]: unknown;
+}
+
+export interface AAEffortPoint {
+  effort: string;
+  score: number;
+  cost_per_task?: number | null;
+  time_per_task_min?: number | null;
+}
+
+export interface AAMetrics {
+  score?: number | null;
+  cost_per_task?: number | null;
+  time_per_task_min?: number | null;
+  speed_tps?: number | null;
+  ttfa_s?: number | null;
+  omniscience?: number | null;
+  coding_fc?: number | null;
+  coding_tb?: number | null;
+  pareto_cost?: boolean | null;
+  pareto_time?: boolean | null;
+}
+
+export interface AALeaderboardRow extends AAMetrics {
+  rank: number;
+  model_rank?: number;
+  name: string;
+  creator?: string;
+  open_weights?: boolean;
+  ids?: { id: string; confidence: string }[];
+  effort_curve?: AAEffortPoint[];
+}
+
+export interface AALeaderboards {
+  source?: string;
+  fetched_at?: string;
+  boards?: Record<
+    string,
+    {
+      label: string;
+      modality: string;
+      url?: string;
+      version?: string;
+      rows_total?: number;
+      rows?: AALeaderboardRow[];
+    }
+  >;
 }
 
 /** 名次徽章：最好的那個「不是猜的對應」的名次（猜的對應只拿來排序，不出徽章） */
@@ -431,14 +638,28 @@ export interface OrPriceLine {
   variant?: string;
 }
 
+export interface CatalogMeta {
+  source: "bundled" | "remote";
+  updated?: string | null;
+  popularity_source?: "bundled" | "remote";
+  popularity_updated?: string | null;
+  remote_checked_at?: number | null;
+  remote_error?: string | null;
+  models_dev_count?: number;
+  models_dev_fetched_at?: number | null;
+}
+
 export interface ModelsResponse {
   updated?: string;
+  catalog_meta?: CatalogMeta;
   /** 等級別名 → 模型 id（cheap／standard／strong） */
   tiers: Record<string, string>;
   models: Record<string, ModelEntry[]> | ModelEntry[];
   /** 廠商 id → 顯示名稱等設定；物件的順序就是清單分組的順序 */
   providers?: Record<string, ModelsProvider>;
   counts?: Record<string, number>;
+  leaderboards?: AALeaderboards;
+  pass?: PassView;
 }
 
 /** /api/models 的 providers.<名>（目錄的供應商名：google 對到設定頁的 gemini） */
@@ -789,9 +1010,11 @@ export interface ChatDeleted {
   cancelled: boolean;
 }
 
+export type ReasoningEffort = "low" | "medium" | "high" | "xhigh" | "max";
+
 export interface ChatParams {
   temperature?: number;
-  reasoning_effort?: "none" | "low" | "medium" | "high" | "xhigh";
+  reasoning_effort?: "none" | ReasoningEffort;
   max_completion_tokens?: number;
 }
 
@@ -1232,10 +1455,19 @@ export interface CallRow {
   provider: string | null;
   cost_usd: number | null;
   error: string | null;
-  /** 1.4.1：true＝照單價預估記的帳（同 Artifact.cost_estimated） */
+  /** true＝照單價預估記的帳（同 Artifact.cost_estimated） */
   cost_estimated?: boolean;
   source: string | null;
-  /** 1.1-M4：這筆呼叫做出來的作品 */
+  conversation_id?: string | null;
+  usage?: Record<string, unknown> | null;
+  args?: Record<string, unknown> | null;
+  result?: Record<string, unknown> | string | null;
+  preview_prompt?: string | null;
+  preview_reply?: string | null;
+  has_system?: boolean;
+  has_reasoning?: boolean;
+  has_messages?: boolean;
+  /** 這筆呼叫做出來的作品 */
   artifact_ids?: string[];
   [k: string]: unknown;
 }
@@ -1279,4 +1511,5 @@ export interface RunSpecInput {
   dispatcher?: string;
   system_append?: string;
   auth?: "subscription" | "api";
+  effort?: ReasoningEffort | string;
 }

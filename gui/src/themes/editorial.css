@@ -1,0 +1,366 @@
+/* =====================================================================
+   雙軸外觀切換元件 ＋ 非孔版風格共用的底層印務重置
+   載入順序：排在全站各頁 CSS 與 rwd.css / video.css 之後，
+   其後再由 kyo-pages.css 與 studio-pages.css 分別賦予兩套獨立設計語言。
+   孔版印務（riso）100% 保留原始印務所結構與動效。
+   ===================================================================== */
+
+/* =====================================================================
+   一、設定頁 04 外觀與操作：雙軸選擇器（明暗模式＋三套設計語言）
+   ===================================================================== */
+
+.kyo-obi {
+  display: none;
+}
+
+.lk-look {
+  grid-column: 1 / -1;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--ink-25);
+}
+[data-style="riso"] .lk-look {
+  border-bottom-style: dashed;
+}
+.look-modes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border: 1px solid var(--ink-45);
+  max-width: 460px;
+}
+[data-style="riso"] .look-modes {
+  border: 1.5px solid var(--ink);
+}
+.look-modes button {
+  padding: 7px 12px;
+  font-family: var(--font-label);
+  font-size: var(--fs-s);
+  font-weight: 600;
+  color: var(--ink-70);
+  border-right: 1px solid var(--ink-25);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+}
+.look-modes button:last-child {
+  border-right: 0;
+}
+.look-modes button small {
+  font-family: var(--font-sans);
+  font-size: var(--fs-m10);
+  font-weight: 400;
+  opacity: 0.82;
+}
+.look-modes button:hover:not([aria-pressed="true"]) {
+  color: var(--ink);
+  background: var(--paper-deep);
+}
+.look-modes button[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--paper);
+  font-weight: 700;
+}
+
+.style-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: 6px;
+  border-top: 1px solid var(--ink-25);
+  border-bottom: 1px solid var(--ink-25);
+}
+[data-style="riso"] .style-cards {
+  gap: 12px;
+  border: 0;
+}
+.scard {
+  text-align: left;
+  padding: 16px 16px 16px 0;
+  margin-right: 16px;
+  border-right: 1px solid var(--ink-12, var(--ink-25));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.scard:last-child {
+  border-right: 0;
+  margin-right: 0;
+  padding-right: 0;
+}
+.scard:hover:not([aria-pressed="true"]) {
+  background: var(--paper-deep);
+}
+.scard[aria-pressed="true"] {
+  box-shadow: inset 0 2px 0 var(--ink);
+}
+[data-style="riso"] .scard {
+  padding: 14px;
+  margin-right: 0;
+  border: 1.5px solid var(--ink-25);
+}
+[data-style="riso"] .scard[aria-pressed="true"] {
+  border: 2px solid var(--ink);
+  background: var(--paper-deep);
+  box-shadow: 3px 3px 0 var(--ink);
+}
+.scard-preview {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  height: 44px;
+  border: 1px solid var(--ink-25);
+}
+.scard-half {
+  padding: 5px 8px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.1;
+}
+.scard-dot {
+  width: 6px;
+  height: 6px;
+  display: inline-block;
+}
+.scard-dot.round {
+  border-radius: 50%;
+}
+.scard-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.scard-head b {
+  font-family: var(--font-kai);
+  font-size: var(--fs-l);
+  font-weight: 700;
+  color: var(--ink);
+}
+.scard-head span {
+  font-family: var(--font-mono);
+  font-size: var(--fs-m10);
+  color: var(--ink-70);
+}
+.scard p {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: var(--fs-xs);
+  line-height: 1.55;
+  color: var(--ink-70);
+}
+
+@media (max-width: 759px) {
+  .look-modes {
+    max-width: none;
+  }
+  .look-modes button small {
+    display: none;
+  }
+  .style-cards,
+  [data-style="riso"] .style-cards {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+  [data-style="riso"] .style-cards {
+    gap: 10px;
+  }
+  .scard {
+    margin-right: 0;
+    padding: 14px 0;
+    border-right: 0;
+    border-bottom: 1px solid var(--ink-25);
+  }
+  .scard:last-child {
+    border-bottom: 0;
+  }
+}
+
+/* =====================================================================
+   二、非孔版風格（京・霜月 kyo ／ 現代素箋 studio）共用的底層印務痕跡清除
+   僅負責移除孔版專屬的「歪斜角度、滾筒遮罩動畫、硬塊錯位陰影、打孔齒痕與重複海報英文」；
+   具體排版骨架與元件語法分別在 kyo-pages.css 與 studio-pages.css 獨立定義。
+   ===================================================================== */
+
+/* 1. 全面撫平所有孔版歪斜橡皮章與貼紙 */
+:is([data-style="kyo"], [data-style="studio"]) :is(
+  .stamp-btn,
+  .live-stamp,
+  .seg-head .live-stamp,
+  .sample,
+  .errstamp,
+  .wl-done .stampbig,
+  .vd-slot.drop b,
+  .gp-tag,
+  .mk-offstamp,
+  .wk-new,
+  .wk-flash,
+  .done-stamp,
+  .tres .verdict,
+  .nokey .k,
+  .vd-resumed
+) {
+  transform: none;
+}
+
+/* 2. 關閉孔版滾筒紙色遮罩動畫與印章蓋下動畫 */
+:is([data-style="kyo"], [data-style="studio"]) :is(
+  .ev::after,
+  .resultcard::after,
+  .dt::after,
+  .drum,
+  .perf::before,
+  .vd-perf::before,
+  .ledger::before,
+  .tk[aria-pressed="true"]::after,
+  .cd-wash
+) {
+  display: none;
+  animation: none;
+}
+:is([data-style="kyo"], [data-style="studio"]) :is(.gl, .cv-tail, .gp-est.flash) {
+  animation: none;
+}
+
+/* 3. 移除所有外擴實心硬塊陰影（inset 結構線由各主題自行控制） */
+:is([data-style="kyo"], [data-style="studio"]) :is(
+  .stamp-btn,
+  .stamp-btn:hover,
+  .wk-acts .stamp-btn,
+  .wk-acts .stamp-btn:hover:not(:disabled),
+  .btn:hover,
+  .cancel-btn:hover:not(:disabled),
+  .composer-row:focus-within,
+  .tk,
+  .tk:hover,
+  .tk[aria-pressed="true"],
+  .resultcard,
+  .resultcard.error,
+  .ch-menu,
+  .sp-toast,
+  .mp-mods button[aria-pressed="true"],
+  .mf-inline,
+  .md-pane,
+  .md-inline .md-pane,
+  .pc[aria-pressed="true"],
+  .mk-tabs button[aria-selected="true"],
+  .mk-pick button[aria-pressed="true"],
+  .mk-oi.pending,
+  .ch-act:hover,
+  .ch-act[aria-expanded="true"],
+  .chat-new:hover,
+  .cm-att:hover,
+  .cx-tip,
+  .cx-x:hover,
+  .cm-act.main:hover:not([aria-disabled="true"]),
+  .cm-u.editing,
+  .cs-pop,
+  .cd-pop,
+  .cs-act.main:hover:not(:disabled),
+  .cs-act.danger:hover:not(:disabled),
+  .kbd,
+  .cs-btn .kbd,
+  .ck-capbtn .kbd,
+  .gp-mpop,
+  .gp.run,
+  .wk-media:hover,
+  .wk-au:hover,
+  .wk-tx:hover,
+  .wk-stage img,
+  .wk-astage,
+  .vd-stage,
+  .vd-ok,
+  .vd-hover,
+  .nokey
+) {
+  box-shadow: none;
+  transform: none;
+}
+
+/* 4. 收起孔版雙語海報重複英文大標與終端機提示符，讓自然繁體中文單一主導 */
+:is([data-style="kyo"], [data-style="studio"]) :is(
+  .top nav a > span,
+  .tabbar small,
+  .sechead > h2,
+  .feedhead h2 > .ovp,
+  .wl-hero > h1,
+  .dp-fh > .lbl,
+  .sx-h > .la,
+  .wk-blk h4 > .lbl,
+  .mf-g h5 > small,
+  .mk-tray-h > .lbl,
+  .vd-ok-h > .lbl,
+  .mk-pk > small,
+  .gp-k > small,
+  .vd-fr-k > small,
+  .mk-tabs button > small,
+  .steps li > small,
+  .sheet-it > small,
+  .dp-ch > .lbl,
+  .wl-door > .lbl,
+  .mk-recap > .mk-wg,
+  .mk-oi-h > .mk-wg,
+  .wk-kh > .mk-wg,
+  .wk-info-h > .mk-wg,
+  .wk-lb-bar > .mk-wg,
+  .ck2 .capg,
+  .composer-mark
+) {
+  display: none;
+}
+
+/* 5. 清除孔版斜紋、網點殘留與虛線貼紙框，統一錯誤徽記語意色 */
+:is([data-style="kyo"], [data-style="studio"]) :is(
+  .sample,
+  .cs-has,
+  .srcst.env,
+  .sw.is-off,
+  .tg.def,
+  .sun.nodate,
+  .sun.gone,
+  .cm-tag.on,
+  .tres.untested,
+  .tres.null .verdict,
+  .tres.untested .verdict
+) {
+  border-style: solid;
+  border-width: 1px;
+  border-color: var(--ink-25);
+}
+:is([data-style="kyo"], [data-style="studio"]) .sample {
+  background: var(--paper-deep);
+  color: var(--ink-70);
+  font-weight: 500;
+  font-size: var(--fs-m11);
+  padding: 1px 7px;
+}
+:is([data-style="kyo"], [data-style="studio"]) :is(.cm-act, .cm-act.main, .cm-copy) {
+  border-width: 1px;
+  border-color: var(--ink-25);
+  font-weight: 500;
+}
+:is([data-style="kyo"], [data-style="studio"]) :is(.mp-alert, .md-sun, .tierfix) {
+  background: var(--paper-deep);
+}
+:is([data-style="kyo"], [data-style="studio"]) :is(.mp-alert > *, .md-sun > div, .tierfix > div) {
+  background: transparent;
+  padding: 0;
+}
+:is([data-style="kyo"], [data-style="studio"]) :is(
+  .mr.is-sunset,
+  .steps li.done,
+  .mk-mrow:disabled,
+  .mk-vrow[aria-disabled="true"],
+  .mk-arow:disabled,
+  .vd-mrow.gone,
+  .vd-tbl tr.gone td,
+  .vd-cc.gone,
+  .composer-att[aria-disabled="true"]
+) {
+  background-image: none;
+}
+:is([data-style="kyo"], [data-style="studio"]) :is(.errstamp, .st.error, .rg-s.bad) {
+  background: var(--err-badge-bg, var(--ink));
+  color: var(--err-badge-fg, var(--paper));
+}

@@ -7,11 +7,11 @@ import { RunTitle } from "./Ticket";
    提示兩種派工入口，底下列最近一筆結束的 run 摘要（整合者傳 lastRun）。 */
 export default function IdleTicket({ lastRun }: { lastRun?: Run }) {
   return (
-    <div className="idle" aria-label="沒有執行中的 run">
-      <h1>現在沒有執行中的 run</h1>
+    <div className="idle" aria-label="目前沒有進行中的委託">
+      <h1>目前沒有進行中的委託</h1>
       <p className="m-0">
-        從 Claude Code 呼叫 <span className="code">run_agent</span>（MCP），或在終端機下{" "}
-        <span className="code">omni run "…" --model cheap</span>（CLI）派工，票券會出現在這裡。
+        點右上角 <Link to="/new">「＋新委託」</Link> 即可指派任務；也能從外部 Agent（Antigravity、Claude Code、Cursor 等）呼叫{" "}
+        <span className="code">run_agent</span>，或在終端機執行 <span className="code">omni run "…" --model cheap</span>，進度會即時顯示在這裡。
       </p>
       {lastRun ? (
         <dl className="meta">

@@ -36,10 +36,10 @@
 #
 # 公開名單（白名單思維——沒列的一律不出去）：
 #   根目錄檔：README.md USER_GUIDE.md LICENSE .gitignore .gitattributes（不存在就略過；但 README.md、LICENSE 缺一個，正式發布就停）
-#   目錄：mcp/ gui/ skill/ scripts/ desktop/（桌面殼的原始碼與打包腳本；安裝包本身是 Release 的附件，不進 repo）
+#   目錄：mcp/ gui/ skill/ scripts/ desktop/ worker/（桌面殼原始碼與打包腳本、OmniAPI Pass Cloudflare Worker 範本；安裝包本身是 Release 的附件，不進 repo）
 #   目錄內排除：mcp/CLAUDE.md（內部開發指示）、任何 .env*（.env.example 留著）、mcp/storage/、mcp/.venv/、
 #               gui/node_modules/、gui/dist/、desktop/node_modules/、desktop/src-tauri/target/、
-#               desktop/src-tauri/gen/（cargo 與 tauri 的產物）、__pycache__/、*.pyc
+#               desktop/src-tauri/gen/（cargo 與 tauri 的產物）、worker/wrangler.toml、worker/node_modules/、worker/.wrangler/、__pycache__/、*.pyc
 #               （git archive 只匯出有追蹤的檔，這些照理本來就不會出來；仍然寫明規則並在匯出後逐條斷言）
 #               另外排除 v1.0 沒驗證過的舊部署與文件：mcp/deploy/、Dockerfile、docker-compose*、run.sh、start-mcp.sh、
 #               SYSTEM_DESIGN.md、mcp/docs/、mcp/assets/、mcp/scripts/
@@ -165,12 +165,13 @@ fi
 
 WHITELIST_FILES=(README.md USER_GUIDE.md LICENSE .gitignore .gitattributes)
 REQUIRED_FILES=(README.md LICENSE)           # 正式發布缺這兩個就停（--dry-run／--export-to 只警告）
-WHITELIST_DIRS=(mcp gui skill scripts desktop)
+WHITELIST_DIRS=(mcp gui skill scripts desktop worker)
 # 目錄內排除（相對於匯出根目錄）。.env* 與 __pycache__／*.pyc 另外用 find 全樹處理。
 # 第二行是 v0／上游留下、v1.0 沒有驗證過的部署與文件（Docker、VPS 腳本、舊的系統設計與 API 筆記、v0 截圖、
 # 舊的開發小工具）：私有 repo 保留，但不帶進公開鏡像——公開出去的每一份文件都該是照著做得通的。
 EXCLUDE_INSIDE=(mcp/CLAUDE.md mcp/storage mcp/.venv gui/node_modules gui/dist
   desktop/node_modules desktop/src-tauri/target desktop/src-tauri/gen
+  worker/wrangler.toml worker/node_modules worker/.wrangler
   mcp/deploy mcp/Dockerfile mcp/.dockerignore mcp/docker-compose.dev.yml mcp/docker-compose.prod.yml
   mcp/run.sh mcp/start-mcp.sh mcp/SYSTEM_DESIGN.md mcp/docs mcp/assets mcp/scripts)
 
@@ -251,7 +252,7 @@ fi
 
 LEAK=0
 # 安全網 1：鏡像裡的 markdown 不得引用私有文件
-PRIVATE_RE='決策記錄|心得與雷區|點子與意見簿|執行進度表|開發路線圖|docs/research/|prototypes/'
+PRIVATE_RE='決策記錄|心得與雷區|經驗筆記|點子與意見簿|點子清單|執行進度表|開發路線圖|產品規格書|視覺規範|程式庫索引|版本歷程|docs/research/|prototypes/'
 HITS1="$(cd "$STAGE" && grep -rInE "$PRIVATE_RE" . --include='*.md' 2>/dev/null | sed 's#^\./##' | LC_ALL=C.UTF-8 awk '{print substr($0,1,160)}' || true)"
 if [[ -n "$HITS1" ]]; then
   echo "✗ 安全網 1：白名單內的 markdown 引用了私有文件（$(printf '%s\n' "$HITS1" | wc -l) 行）：" >&2
@@ -299,7 +300,7 @@ else
 fi
 
 # 安全網 3：會顯示給使用者的字不得露出內部編號。先把註解拿掉（拿掉的部分換成等量的換行，行號不變）再比對。
-UI_RE='[（(]D[0-9]{1,3}[）)]|[0-9]\.[0-9]-M[0-9]+(-[a-z])?|[（(]M[0-9]-[a-z][）)]|決策記錄|心得與雷區|點子與意見簿|執行進度表|開發路線圖'
+UI_RE='[（(]D[0-9]{1,3}[）)]|[0-9]\.[0-9]-M[0-9]+(-[a-z])?|[（(]M[0-9]-[a-z][）)]|決策記錄|心得與雷區|經驗筆記|點子與意見簿|點子清單|執行進度表|開發路線圖|產品規格書|視覺規範|程式庫索引|版本歷程'
 # 依副檔名拿掉註解，印到 stdout
 strip_comments() {
   local f="$1"

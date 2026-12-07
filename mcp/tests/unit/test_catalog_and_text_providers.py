@@ -144,15 +144,18 @@ def test_deepseek_costs_double_in_peak_hours(cat):
 
 def test_every_listed_text_model_is_priced_and_dated(cat):
     """The curated list is what people pick from; discovery is only the safety
-    net for models that appeared since. So a curated text model that is still on
-    sale must carry a price, and a deprecated one its announced shutdown date."""
+    net for models that appeared since. So a curated text model that is current
+    must carry a price, and a deprecated one its announced shutdown date."""
     listed = [m for m in cat.models(modality="text") if m.status in ("current", "deprecated")]
     assert len(listed) > 50
-    unpriced = [m.id for m in listed if not (m.pricing and "input" in m.pricing and "output" in m.pricing)]
+    unpriced = [m.id for m in listed if m.status == "current" and not (m.pricing and "input" in m.pricing and "output" in m.pricing)]
     assert unpriced == []
     undated = [m.id for m in listed if m.status == "deprecated" and not m.shutdown]
     assert undated == []
-    assert {"gemini-2.5-pro", "claude-sonnet-5-5", "gpt-4o", "gpt-5.6-sol"} <= {m.id for m in listed}
+    assert {
+        "gemini-3.8-flash", "claude-sonnet-5-5", "gpt-4o", "gpt-6.2-sol",
+        "grok-4.7", "MiniMax-M4", "kimi-k3.1-pro", "glm-5.4", "qwen4-max", "mistral-large-4-0",
+    } <= {m.id for m in listed}
 
 
 def test_uncurated_snapshots_and_aliases_stay_callable_but_unlisted(cat):

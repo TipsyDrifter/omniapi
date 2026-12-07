@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { ApiError, api } from "@/api/client";
-import type { HarnessesResponse, ModelsResponse } from "@/api/types";
+import type { HarnessesResponse, ModelsResponse, ReasoningEffort } from "@/api/types";
 import { SendKeyHint } from "@/components/SendKeyMenu";
+import { effortsOf } from "@/lib/catalog";
 import { harnessClass, harnessName } from "@/lib/format";
 import { enterSends, isSendKey, sendKeyName, useSendKey } from "@/lib/sendKey";
 import { createChat } from "@/store/chat";
@@ -85,6 +86,11 @@ export default function NewRunPage() {
   const autoHarness = routeHarness(resolved.id, resolved.entry);
   const effHarness = replay ? "replay" : d.harness === "auto" ? autoHarness : d.harness;
   const provider = replay ? null : providerOf(resolved.id, resolved.entry);
+  const effortOptions = useMemo(
+    () => (!d.toolbox || (!replay && effHarness !== "gemini") ? effortsOf(resolved.entry) : []),
+    [d.toolbox, replay, effHarness, resolved.entry],
+  );
+  const activeEffort = d.effort && effortOptions.includes(d.effort) ? d.effort : "";
 
   // claude harness 需要的端點沒設定 → 送出前先講
   const endpoint = effHarness === "claude" ? claudeEndpoint(provider, d.auth) : null;
@@ -107,7 +113,13 @@ export default function NewRunPage() {
       try {
         const title = d.title.trim();
         const system = d.system.trim();
-        const id = await createChat({ model: resolved.send, system: system || undefined, title: title || undefined, message: d.prompt });
+        const id = await createChat({
+          model: resolved.send,
+          system: system || undefined,
+          title: title || undefined,
+          message: d.prompt,
+          params: activeEffort ? { reasoning_effort: activeEffort as ReasoningEffort } : undefined,
+        });
         // 模型與 system prompt 留著當下次預設
         saveDraft({ ...d, prompt: "", title: "" });
         navigate("/chat/" + encodeURIComponent(id));
@@ -119,7 +131,7 @@ export default function NewRunPage() {
       return;
     }
     try {
-      const r = await api.startRun(buildSpec(d, { harness: effHarness, provider }));
+      const r = await api.startRun(buildSpec(d, { harness: effHarness, provider, effort: activeEffort || null }));
       // 成功：清掉 prompt／標題；模型、目錄、權限留著當下次預設（yolo 與 API 計費不留，M5-e：放寬權限、會花錢的不能變預設）
       saveDraft({ ...d, prompt: "", title: "", yolo: false, auth: "subscription" });
       navigate("/runs/" + encodeURIComponent(r.run_id));
@@ -152,14 +164,14 @@ export default function NewRunPage() {
             New
           </span>
         </h2>
-        <span className="zh">{d.toolbox ? "派工" : "聊天"}</span>
-        <span className="dp-sub">{d.toolbox ? "送出後直接看它跑" : "送出後跳到聊天頁"}</span>
+        <span className="zh">{d.toolbox ? "新委託 · 派工" : "新委託 · 聊天"}</span>
+        <span className="dp-sub">{d.toolbox ? "送出後跳往即時派工頁監看步驟" : "送出後跳往聊天頁多輪對話"}</span>
         <Toolbox on={d.toolbox} onChange={(v) => set({ toolbox: v })} />
       </div>
 
       {err ? (
         <div className="warn dp-err" ref={errRef} role="alert">
-          <b>{d.toolbox ? "派工失敗" : "開聊失敗"}</b>：{err}
+          <b>{d.toolbox ? "未能送出派工" : "未能建立對話"}</b>：{err}
         </div>
       ) : null}
 
@@ -191,6 +203,7 @@ export default function NewRunPage() {
                   <span>聊天</span>
                   <span className="code">{resolved.send}</span>
                   {d.model.kind === "tier" && resolved.id ? <span className="code">→ {resolved.id}</span> : null}
+                  {activeEffort ? <b>思考 {activeEffort}</b> : null}
                   {d.system.trim() ? <b>有 system prompt</b> : null}
                 </>
               ) : replay ? (
@@ -204,6 +217,7 @@ export default function NewRunPage() {
                   <span className={`hm ${harnessClass(effHarness)}`}>{effHarness ? harnessName(effHarness) : "harness 待定"}</span>
                   <span className="code">{resolved.send}</span>
                   {d.model.kind === "tier" && resolved.id ? <span className="code">→ {resolved.id}</span> : null}
+                  {activeEffort ? <b>思考 {activeEffort}</b> : null}
                   {d.yolo ? <b>yolo</b> : null}
                   {provider === "anthropic" && d.auth === "api" ? <b>API 計費</b> : null}
                 </>
@@ -214,16 +228,16 @@ export default function NewRunPage() {
                 </div>
               ) : null}
             </div>
-            <button type="submit" className="stamp-btn dp-go" disabled={!canSend} title={empty ? "先寫 prompt" : sendKeyName(sendKey)}>
-              {busy ? (d.toolbox ? "派工中…" : "開聊中…") : (
+            <button type="submit" className="stamp-btn dp-go" disabled={!canSend} title={empty ? "先寫委託內容" : sendKeyName(sendKey)}>
+              {busy ? (d.toolbox ? "派工中…" : "建立中…") : (
                 <>
                   <b>→</b>
-                  {d.toolbox ? "派工" : "開聊"}
+                  {d.toolbox ? "派工" : "開始對話"}
                 </>
               )}
             </button>
           </div>
-          {empty ? <div className="dp-note dp-hint">prompt 空白不能送出。</div> : null}
+          {empty ? <div className="dp-note dp-hint">請先寫下委託內容再送出。</div> : null}
         </div>
 
         <aside className="dp-side">
@@ -239,6 +253,9 @@ export default function NewRunPage() {
             replay={d.toolbox && replay}
             resolved={resolved}
             harnessMarks={d.toolbox}
+            effort={activeEffort}
+            onEffort={(v) => set({ effort: v })}
+            effortOptions={effortOptions}
           />
           {d.toolbox ? (
             <>

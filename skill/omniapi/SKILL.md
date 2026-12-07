@@ -1,11 +1,11 @@
 ---
 name: omniapi
-description: 透過 OmniAPI MCP（mcp__omniapi-mcp__*）呼叫外部 AI 模型：生圖／改圖（gpt-image、Nano Banana、經 OpenRouter 的 FLUX／Seedream／Grok Imagine／Qwen 等）、語音轉錄、文字補全與多輪聊天（GPT-6／GPT-5.x／Claude／Gemini／DeepSeek／OpenRouter，可用等級別名 cheap／standard／strong）、TTS 語音合成、音樂生成（Suno V6／ElevenLabs Music）、短影片生成（generate_video：文生影片、首幀／尾幀圖生影片，經 OpenRouter，有每支花費上限），以及把任務派給 headless agent（run_agent：Claude Code／Codex／Gemini CLI）。呼叫任何 mcp__omniapi-mcp__* 工具前先讀本 skill 挑對工具、模型與參數。觸發：用 omniapi、生圖、改圖、FLUX、Seedream、轉錄、字幕、問 GPT-6、問 GPT-5、問 Claude、問 Gemini、問 DeepSeek、等級 cheap／standard／strong、列模型清單、TTS、語音合成、配音、生音樂、作曲、寫歌、Suno、人聲分離、影片、生影片、做影片、圖生影片、generate_video、呼叫外部模型、跟外部模型聊天、chat、派工、run_agent、外部 agent、omni run、omni chat。影片剪輯、延長、對嘴、變聲與程式化動畫不在範圍內。
+description: 透過 OmniAPI MCP（omniapi-mcp 工具組）呼叫外部 AI 模型：生圖／改圖（gpt-image、Nano Banana、經 OpenRouter 的 FLUX／Seedream／Grok Imagine／Qwen 等）、語音轉錄、單次文字生成與多輪聊天（GPT-6／GPT-5.x／Claude／Gemini／DeepSeek／OpenRouter，可用等級別名 cheap／standard／strong）、TTS 語音合成、音樂生成（Suno V6／ElevenLabs Music／Google Lyria）、短影片生成（generate_video：文生影片、首幀／尾幀圖生影片，有每支花費上限），以及把任務派給 headless agent（run_agent：Claude Code／Codex／Gemini CLI）。呼叫任何 omniapi-mcp 工具前先讀本 skill 挑對工具、模型與參數。觸發：用 omniapi、生圖、改圖、FLUX、Seedream、轉錄、字幕、問 GPT-6、問 GPT-5、問 Claude、問 Gemini、問 DeepSeek、等級 cheap／standard／strong、列模型清單、TTS、語音合成、配音、生音樂、作曲、寫歌、Suno、Lyria、人聲分離、影片、生影片、做影片、圖生影片、generate_video、呼叫外部模型、跟外部模型聊天、chat、派工、run_agent、外部 agent、omni run、omni chat。影片剪輯、延長、對嘴、變聲與程式化動畫不在範圍內。
 ---
 
 # OmniAPI MCP — 使用指南
 
-一台統一 MCP 伺服器（工具前綴 `mcp__omniapi-mcp__*`），把 **6 種能力**（圖、轉錄、文字、語音、音樂、短影片）加上派工與聊天收進 **20 個工具**，背後路由到 OpenAI / Anthropic / Google / DeepSeek / OpenRouter / ElevenLabs / Suno(kie.ai)。
+一台統一的本地 MCP 伺服器（`omniapi-mcp`，在 Claude Code 前綴為 `mcp__omniapi-mcp__*`，在 Antigravity / Cursor 等工具為 `omniapi-mcp`），把 **6 種能力**（圖、轉錄、文字、語音、音樂、短影片）加上派工與聊天收進 **20 個工具**，背後路由到 OpenAI / Anthropic / Google / DeepSeek / OpenRouter / ElevenLabs / Suno(kie.ai)。
 
 > 動手前用 `list_available_models(modality=...)` 看**當前**可用模型；本檔寫的模型名、別名對應、棄用日跟它不一致時，以它為準。
 
@@ -346,7 +346,7 @@ FLUX／Seedream 等風格     → generate_image  model=<OpenRouter id>（先看
 ## 🔧 診斷
 1. `health_check` — 只 ping **圖像**供應商（OpenAI／Gemini／OpenRouter 圖片，各 10 秒逾時）並看儲存與快取；文字、語音、音樂那幾家不在檢查內，只配了文字類 key（例如只有 DeepSeek／Anthropic）時整體會回 `unhealthy`，不代表服務掛了。
 2. `server_info` — 版本、圖像預設值與保存天數；`capabilities` 是寫死的功能清單，不反映哪幾家有 key（看 `list_available_models` 的 `configured_providers`）。
-3. `list_available_models(modality=...)` — **跨模態**即時名單（`text`/`image`/`transcription`/`speech`/`music`/`video`，省略＝全部；圖片的 OpenRouter 模型帶 `image_params`，影片帶 `video_params`），含 provider、線上狀態、定價、棄用／關閉日與等級別名；上了 Artificial Analysis 排行榜的模型另帶 `rank`（在該模態各榜最好的名次，2026-10-06 的快照，數字越小越熱門；沒上榜就沒有這欄）。旗標：`include_retired`、`include_snapshots`、`refresh`。
+3. `list_available_models(modality=...)` — **跨模態**即時名單（`text`/`image`/`transcription`/`speech`/`music`/`video`，省略＝全部；圖片的 OpenRouter 模型帶 `image_params`，影片帶 `video_params`），含 provider、線上狀態、定價、棄用／關閉日與等級別名；上了 Artificial Analysis 排行榜的模型另帶 `rank`（在該模態各榜最好的名次，連網時隨遠端目錄自動熱更新，數字越小越熱門；沒上榜就沒有這欄）。旗標：`include_retired`、`include_snapshots`、`refresh`。
    回傳裡值得看的：`tiers`（**現在**的等級對應，含使用者在設定頁的覆寫）、`configured_providers`（有 key 的家）、`default_text_model`、`providers.<家>.get_key`（拿 key 的網址與說明）、`providers.<家>.suggested_tiers`（這家的便宜／一般／最強建議值；OpenRouter 沒有）。只有一家 key、等級別名卻指到別家時，可以建議使用者到設定頁照 `suggested_tiers` 改。
 
 ## 🚫 界線

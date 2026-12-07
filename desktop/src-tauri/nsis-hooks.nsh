@@ -43,6 +43,10 @@
   IfFileExists "$INSTDIR\${MAINBINARYNAME}.exe" 0 omni_payload_done
     RMDir /r "$INSTDIR\python"
     RMDir /r "$INSTDIR\gui"
+    ; Clear WebView2 HTTP disk cache on upgrade so an older index.html cached via heuristic freshness
+    ; never masks the newly installed GUI (Local Storage is separate and stays untouched).
+    RMDir /r "$LOCALAPPDATA\${BUNDLEID}\EBWebView\Default\Cache"
+    RMDir /r "$LOCALAPPDATA\${BUNDLEID}\EBWebView\Default\Code Cache"
   omni_payload_done:
 !macroend
 

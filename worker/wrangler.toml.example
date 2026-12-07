@@ -1,0 +1,15 @@
+name = "omniapi-pass"
+main = "src/index.mjs"
+compatibility_date = "2026-12-01"
+
+# 1. 建立 KV：npx wrangler kv namespace create PASS_KV
+# 2. 把回傳的 id 貼到下方，另存為 wrangler.toml（wrangler.toml 不進 git）
+[[kv_namespaces]]
+binding = "PASS_KV"
+id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
+
+# 3. 寫入你的 OpenRouter 總金鑰（加密存在 Cloudflare，不進檔案）：
+#    npx wrangler secret put OPENROUTER_API_KEY
+#
+# 4. 部署：
+#    npx wrangler deploy

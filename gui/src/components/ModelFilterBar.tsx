@@ -4,7 +4,7 @@
    廠商是篩選條件（可多選），不是分組。排序切到「廠商」才按廠商分段（舊的看法，留給想要的人）。
    狀態不存網址、不存 localStorage：每次進頁都是熱門序、什麼都沒篩。 */
 import { useDeferredValue, useMemo, useState, type ReactNode } from "react";
-import type { ModelEntry, RankBadgeInfo } from "@/api/types";
+import type { AAMetrics, ModelEntry, RankBadgeInfo } from "@/api/types";
 import { priceMain } from "@/lib/catalog";
 
 export type ModelSort = "popular" | "vendor" | "price";
@@ -32,6 +32,8 @@ export const needsFilterBar = (models: { status: string }[]) => models.length > 
 /** 篩得動的最小形狀（ModelEntry、GenModel 都符合） */
 export interface FilterableModel {
   id: string;
+  canonical_id?: string;
+  modality?: string;
   provider: string;
   name?: string;
   status: string;
@@ -40,6 +42,7 @@ export interface FilterableModel {
   rank?: number;
   popularity?: Record<string, number>;
   rank_badge?: RankBadgeInfo;
+  aa_metrics?: AAMetrics | null;
   pricing?: unknown;
 }
 
@@ -82,17 +85,21 @@ const KNOWN_LABEL: Record<string, string> = {
   anthropic: "Anthropic",
   google: "Google",
   deepseek: "DeepSeek",
+  xai: "xAI",
+  "x-ai": "xAI",
+  minimax: "MiniMax",
+  moonshot: "Moonshot",
+  moonshotai: "Moonshot",
+  zai: "Z.ai",
+  "z-ai": "Z.ai",
+  qwen: "Qwen",
+  mistral: "Mistral",
+  mistralai: "Mistral",
   openrouter: "OpenRouter",
   elevenlabs: "ElevenLabs",
   kie: "kie.ai (Suno)",
-  "x-ai": "xAI",
-  "z-ai": "Z.ai",
-  qwen: "Qwen",
   meta: "Meta",
   "meta-llama": "Meta",
-  moonshotai: "Moonshot",
-  mistralai: "Mistral",
-  minimax: "MiniMax",
   "black-forest-labs": "Black Forest Labs",
   bytedance: "ByteDance",
   "bytedance-seed": "ByteDance",
@@ -111,10 +118,24 @@ export function vendorOf(m: FilterableModel, labels?: ModelFilterOptions<Filtera
     id = m.vendor;
     label = m.vendor_label;
   } else if (m.provider === "openrouter" && m.id.includes("/")) id = m.id.replace(/^~/, "").split("/")[0];
-  // 經 OpenRouter 的同一家（openai/gpt-image-2）跟直連的那家（openai）併成同一顆 chip
+  // 經 OpenRouter 的同一家跟直連的那家併成同一顆原廠 chip
   if (id === "bytedance-seed") id = "bytedance";
   if (id === "meta-llama") id = "meta";
+  if (id === "x-ai") id = "xai";
+  if (id === "z-ai") id = "zai";
+  if (id === "moonshotai") id = "moonshot";
+  if (id === "mistralai") id = "mistral";
   return { id, label: labels?.[id]?.label ?? KNOWN_LABEL[id] ?? label ?? id };
+}
+
+/** 跨通道去重鍵：同一模型在原廠直連與 OpenRouter 共享同一個 canonical key */
+export function canonicalKeyOf(m: FilterableModel): string {
+  const mod = m.modality ?? "";
+  if (m.canonical_id) return `${mod}:${m.canonical_id}`;
+  let s = m.id.trim().toLowerCase().replace(/^~/, "");
+  if (s.includes("/")) s = s.split("/")[1];
+  if (s.includes(":")) s = s.split(":")[0];
+  return `${mod}:${s.replace(/\./g, "-")}`;
 }
 
 const defaultHay = (m: FilterableModel) => `${m.id} ${m.name ?? ""} ${m.provider} ${m.vendor_label ?? ""} ${m.vendor ?? ""}`.toLowerCase();
@@ -145,7 +166,23 @@ export function useModelFilter<M extends FilterableModel>(models: M[], o: ModelF
   const vOf = (m: M) => vendorOf(m, o.providerLabels);
 
   const r = useMemo(() => {
-    const curated = models.filter((m) => m.status !== "discovered");
+    const curatedRaw = models.filter((m) => m.status !== "discovered");
+    // 預設每個模型只出現一次：優先留目前已選的 → 有可用 key 的通道 → 原廠直連 → current 狀態
+    const dedupScore = (m: M) =>
+      (o.keep && m.id === o.keep ? 1000 : 0) +
+      (!o.usable || o.usable(m) ? 100 : 0) +
+      (m.provider !== "openrouter" ? 20 : 0) +
+      (m.status === "current" ? 5 : m.status === "deprecated" ? 2 : 0);
+    const dedup = (arr: M[]): M[] => {
+      const best = new Map<string, M>();
+      for (const m of arr) {
+        const k = canonicalKeyOf(m);
+        const prev = best.get(k);
+        if (!prev || dedupScore(m) > dedupScore(prev)) best.set(k, m);
+      }
+      return arr.filter((m) => best.get(canonicalKeyOf(m)) === m);
+    };
+    const curated = dedup(curatedRaw);
     const pool = all ? models : curated;
     const passQ = (m: M) => !dq || hay(m).includes(dq);
     const passU = (m: M) => !usableOnly || !o.usable || o.usable(m);
@@ -167,7 +204,7 @@ export function useModelFilter<M extends FilterableModel>(models: M[], o: ModelF
     let rows = base.filter((m) => passV(m) && passC(m));
     const kept = o.keep ? models.find((m) => m.id === o.keep) : undefined;
     if (kept && !rows.includes(kept)) rows = [kept, ...rows];
-    // 排序：墊底的、再照模式；同分照現在的順序、再照原本出現的先後
+    // 排序：熱門模式＝上榜熱門排最前（AA 名次），未上榜的依原廠品牌分段排在後面；廠商模式＝全體依品牌分段、組內照熱門排
     const idx = new Map(models.map((m, i) => [m, i]));
     const order = o.providerOrder ?? [];
     const vrank = (m: M) => {
@@ -178,18 +215,30 @@ export function useModelFilter<M extends FilterableModel>(models: M[], o: ModelF
     const price = (o.priceKey ?? defaultPrice) as (m: M) => number | null;
     const tie = (a: M, b: M) => (o.baseOrder ? o.baseOrder(a, b) : 0) || (idx.get(a) ?? 0) - (idx.get(b) ?? 0);
     const sunk = (m: M) => (o.sink?.(m) ? 1 : 0);
+    const isPop = (m: M) => m.rank != null && !sunk(m);
+    const byBrand = (a: M, b: M) => vrank(a) - vrank(b) || vOf(a).label.localeCompare(vOf(b).label);
     const cmp =
       sort === "popular"
-        ? (a: M, b: M) => sunk(a) - sunk(b) || byPopularity(a, b) || tie(a, b)
+        ? (a: M, b: M) =>
+            sunk(a) - sunk(b) ||
+            (isPop(a) ? 0 : 1) - (isPop(b) ? 0 : 1) ||
+            (isPop(a) && isPop(b) ? byPopularity(a, b) || tie(a, b) : byBrand(a, b) || tie(a, b))
         : sort === "vendor"
-          ? (a: M, b: M) => sunk(a) - sunk(b) || vrank(a) - vrank(b) || vOf(a).label.localeCompare(vOf(b).label) || tie(a, b)
+          ? (a: M, b: M) => sunk(a) - sunk(b) || byBrand(a, b) || byPopularity(a, b) || tie(a, b)
           : (a: M, b: M) => sunk(a) - sunk(b) || (price(a) ?? Infinity) - (price(b) ?? Infinity) || tie(a, b);
     const shown = [...rows].sort(cmp);
-    // 「顯示全部」沒開時，搜得到但藏在未整理裡的筆數（搜尋落空時告訴使用者東西在哪）
-    const hiddenByAll = all || !dq ? 0 : models.filter((m) => m.status === "discovered" && passQ(m)).length;
+    // 「顯示全部」沒開時，搜得到但藏在未整理或重複通道裡的筆數
+    const hiddenByAll = all || !dq ? 0 : models.filter((m) => !curated.includes(m) && passQ(m)).length;
     const groupCount = new Map<string, number>();
-    if (sort === "vendor") for (const m of shown) groupCount.set(vOf(m).id, (groupCount.get(vOf(m).id) ?? 0) + 1);
-    return { shown, vendorChips, capChips, curatedCount: curated.length, baseCount: base.filter((m) => passC(m)).length, hiddenByAll, groupCount };
+    const tailGroupCount = new Map<string, number>();
+    let popCount = 0;
+    for (const m of shown) {
+      const vid = vOf(m).id;
+      groupCount.set(vid, (groupCount.get(vid) ?? 0) + 1);
+      if (isPop(m)) popCount++;
+      else tailGroupCount.set(vid, (tailGroupCount.get(vid) ?? 0) + 1);
+    }
+    return { shown, vendorChips, capChips, curatedCount: curated.length, baseCount: base.filter((m) => passC(m)).length, hiddenByAll, groupCount, tailGroupCount, popCount };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [models, all, dq, usableOnly, caps, vendors, sort, o.keep, o.usable, o.providerLabels, o.providerOrder, capDefs]);
 
@@ -214,12 +263,23 @@ export function useModelFilter<M extends FilterableModel>(models: M[], o: ModelF
     sort,
     setSort,
     vendorOf: vOf,
-    /** 「廠商」排序時第 i 列前面要不要插段落標題 */
+    /** 「熱門」（上榜區＋未上榜品牌分組）與「廠商」排序時第 i 列前面要不要插段落標題 */
     head: (rows: M[], i: number): { id: string; label: string; count: number } | null => {
-      if (sort !== "vendor") return null;
-      const v = vOf(rows[i]);
-      if (i > 0 && vOf(rows[i - 1]).id === v.id) return null;
-      return { ...v, count: r.groupCount.get(v.id) ?? 0 };
+      if (!rows[i]) return null;
+      if (sort === "vendor") {
+        const v = vOf(rows[i]);
+        if (i > 0 && vOf(rows[i - 1]).id === v.id) return null;
+        return { ...v, count: r.groupCount.get(v.id) ?? 0 };
+      }
+      if (sort === "popular" && r.shown.length >= 6 && r.popCount > 0 && r.popCount < r.shown.length) {
+        const curPop = rows[i].rank != null && !(o.sink?.(rows[i]));
+        if (curPop) return i === 0 ? { id: "__popular__", label: "熱門排行 · Artificial Analysis", count: r.popCount } : null;
+        const prevPop = i > 0 && rows[i - 1].rank != null && !(o.sink?.(rows[i - 1]));
+        const v = vOf(rows[i]);
+        if (!prevPop && i > 0 && vOf(rows[i - 1]).id === v.id) return null;
+        return { ...v, count: r.tailGroupCount.get(v.id) ?? 0 };
+      }
+      return null;
     },
     filtered: vendors.length + caps.length + (usableOnly ? 1 : 0) + (dq ? 1 : 0) > 0,
   };
@@ -331,14 +391,26 @@ export function VendorHead({ label, count }: { label: string; count: number }) {
   );
 }
 
-/** 名次徽章：「AA #3」，滑過看榜名與分數；猜的對應沒有 rank_badge，就不出 */
-export function RankBadge({ m }: { m: { rank_badge?: RankBadgeInfo } }) {
+/** 名次徽章：「AA #3」（與帕雷托最佳標記），滑過看榜名與分數；猜的對應沒有 rank_badge，就不出 */
+export function RankBadge({ m }: { m: { rank_badge?: RankBadgeInfo; aa_metrics?: AAMetrics | null } }) {
   const b = m.rank_badge;
-  if (!b) return null;
-  const score = b.score == null ? "" : b.board === "text" ? `，指數 ${b.score}` : `，Elo ${Math.round(b.score)}`;
+  const pc = !!m.aa_metrics?.pareto_cost;
+  const pt = !!m.aa_metrics?.pareto_time;
+  if (!b && !pc && !pt) return null;
+  const score = b?.score == null ? "" : b.board === "text" ? `，指數 ${b.score}` : `，Elo ${Math.round(b.score)}`;
+  const paretoNote = pc && pt ? "成本與耗時雙前緣" : pc ? "同級智慧單題成本最低" : "同級智慧單題耗時最快";
   return (
-    <span className={`aa-badge${b.rank <= 3 ? " aa-top" : ""}`} title={`Artificial Analysis ${b.label}榜第 ${b.rank} 名${score}`} data-rank={b.rank}>
-      AA #{b.rank}
-    </span>
+    <>
+      {b ? (
+        <span className={`aa-badge${b.rank <= 3 ? " aa-top" : ""}`} title={`Artificial Analysis ${b.label}榜第 ${b.rank} 名${score}`} data-rank={b.rank}>
+          AA #{b.rank}
+        </span>
+      ) : null}
+      {pc || pt ? (
+        <span className="aa-badge aa-pareto" title={`Artificial Analysis 帕雷托最佳（${paretoNote}）`}>
+          帕雷托
+        </span>
+      ) : null}
+    </>
   );
 }

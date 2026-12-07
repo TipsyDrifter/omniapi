@@ -14,6 +14,10 @@ import "./styles/settings.css";
 import "./styles/rwd.css";
 // v1.4 影片：影片才有的樣式（自帶四段斷點），排在 rwd.css 之後
 import "./styles/video.css";
+// 外觀雙軸選單＋底層非孔版重置，再由 kyo-pages / studio-pages 分別賦予獨立分頁語彙
+import "./themes/editorial.css";
+import "./themes/kyo-pages.css";
+import "./themes/studio-pages.css";
 import App from "./App";
 
 createRoot(document.getElementById("root")!).render(

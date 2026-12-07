@@ -94,6 +94,7 @@ from .. import modalities as _MOD
 from ..bus import EventBus
 from ..capabilities.echo import echo_tools, echo_vision
 from ..catalog import catalog
+from ..providers.base import ProviderError
 from ..store.db import Store
 from . import files as F
 from .delivery import (
@@ -683,13 +684,94 @@ class ChatManager:
         model = (model or self.default_model()).strip()
         try:
             self.text.route(model)  # fail now, not on the first message
-        except RuntimeError as e:
-            raise ChatError(str(e)) from e
+        except (RuntimeError, ProviderError) as e:
+            raise ChatError(str(e), 402 if getattr(e, "error_code", None) == "PASS_EXHAUSTED" else 400) from e
         conv = await self.store.create_conversation(kind="chat", title=(title or "").strip() or None, model=model, system_prompt=(system or "").strip() or None, meta={"source": source})
         conv.update({"messages": [], "leaf_id": None, "live": None, "n_messages": 0, "cost_usd": 0, "priced": 0, "unpriced": 0,
                      "generation_cost_usd": None})
         await self.bus.publish({"type": "chat.updated", "conversation_id": conv["id"], "conversation": {k: v for k, v in conv.items() if k != "messages"}})
         return conv
+
+    async def create_from_call(self, call: dict[str, Any]) -> dict[str, Any]:
+        """Seed a new chat conversation from a recorded ``complete_text`` call
+        so the owner can continue asking follow-up questions without re-running
+        or re-billing the original exchange."""
+        args = call.get("args") if isinstance(call.get("args"), dict) else {}
+        result = call.get("result") if isinstance(call.get("result"), dict) else {}
+        raw_messages = args.get("messages") if isinstance(args.get("messages"), list) else None
+        prompt = args.get("prompt") if isinstance(args.get("prompt"), str) else None
+        reply_text = result.get("text") if isinstance(result.get("text"), str) else ""
+        reasoning = result.get("reasoning") if isinstance(result.get("reasoning"), str) and result["reasoning"].strip() else None
+
+        if call.get("tool") != "complete_text":
+            raise ChatError("這筆呼叫不是文字問答，無法帶入聊天續問", 400)
+
+        system_parts: list[str] = []
+        if isinstance(args.get("system"), str) and args["system"].strip():
+            system_parts.append(args["system"].strip())
+
+        seeded: list[tuple[str, str]] = []
+        if raw_messages:
+            for m in raw_messages:
+                if not isinstance(m, dict):
+                    continue
+                role = str(m.get("role") or "").lower()
+                text = _text_of(m.get("content")).strip()
+                if role in ("system", "developer"):
+                    if text and text not in system_parts:
+                        system_parts.append(text)
+                elif role in ("user", "assistant") and text:
+                    seeded.append((role, text))
+        elif prompt and prompt.strip():
+            seeded.append(("user", prompt.strip()))
+
+        if not seeded and not reply_text.strip():
+            raise ChatError("這筆呼叫沒有保留可帶入聊天的文字內容", 400)
+
+        # Pick the call's model if routable now, otherwise fall back cleanly so viewing/switching still works
+        chosen_model: Optional[str] = None
+        for cand in (call.get("model"), args.get("model"), self.default_model()):
+            if not cand or not str(cand).strip():
+                continue
+            cand_s = str(cand).strip()
+            try:
+                self.text.route(cand_s)
+                chosen_model = cand_s
+                break
+            except (RuntimeError, ProviderError):
+                continue
+        if not chosen_model:
+            chosen_model = str(call.get("model") or args.get("model") or self.default_model()).strip()
+
+        first_user = next((t for r, t in seeded if r == "user"), "") or reply_text
+        first_line = " ".join(first_user.splitlines()).strip()
+        title = (first_line[:_TITLE_CHARS] + "…") if len(first_line) > _TITLE_CHARS else (first_line or "從呼叫紀錄續問")
+        system_prompt = "\n\n".join(system_parts) if system_parts else None
+
+        conv = await self.store.create_conversation(
+            kind="chat",
+            title=title,
+            model=chosen_model,
+            system_prompt=system_prompt,
+            meta={"source": "call", "from_call_id": call.get("id")},
+        )
+        cid = conv["id"]
+        for role, text in seeded:
+            await self.store.add_message(cid, role=role, content=text)
+        if reply_text.strip() or reasoning:
+            await self.store.add_message(
+                cid,
+                role="assistant",
+                content=reply_text,
+                model=call.get("model"),
+                usage=call.get("usage") if isinstance(call.get("usage"), dict) else None,
+                cost_usd=call.get("cost_usd"),
+                reasoning=reasoning,
+                meta={"state": "done", "provider": call.get("provider"), "from_call_id": call.get("id")},
+            )
+        detail = await self.get(cid)
+        await self.bus.publish({"type": "chat.updated", "conversation_id": cid, "conversation": {k: v for k, v in detail.items() if k != "messages"}})
+        return detail
 
     async def update(self, cid: str, *, title: Any = None, model: Any = None, system_prompt: Any = None, archived: Any = None) -> dict[str, Any]:
         await self._conv(cid)
@@ -699,8 +781,8 @@ class ChatManager:
         if model is not None:
             try:
                 self.text.route(str(model))
-            except RuntimeError as e:
-                raise ChatError(str(e)) from e
+            except (RuntimeError, ProviderError) as e:
+                raise ChatError(str(e), 402 if getattr(e, "error_code", None) == "PASS_EXHAUSTED" else 400) from e
             fields["model"] = str(model).strip()
         if system_prompt is not None:
             fields["system_prompt"] = str(system_prompt).strip() or None
@@ -757,8 +839,8 @@ class ChatManager:
         requested = (model or conv.get("model") or self.default_model()).strip()
         try:
             resolved, provider = self.text.route(requested)
-        except RuntimeError as e:
-            raise ChatError(str(e)) from e
+        except (RuntimeError, ProviderError) as e:
+            raise ChatError(str(e), 402 if getattr(e, "error_code", None) == "PASS_EXHAUSTED" else 400) from e
         return requested, resolved, provider
 
     @staticmethod

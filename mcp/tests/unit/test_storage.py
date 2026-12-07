@@ -574,4 +574,4 @@ class TestRunsLedger:
     @pytest.mark.asyncio
     async def test_runs_ledger_empty(self, store):
         runs = (await store.cost_summary(days=7))["runs"]
-        assert runs == {"total": {"cost": 0, "n": 0, "unreported": 0}, "by_harness": [], "by_day": []}
+        assert runs == {"total": {"cost": 0, "n": 0, "unreported": 0}, "by_harness": [], "by_model": [], "by_day": []}

@@ -437,7 +437,7 @@ def test_settings_and_models_carry_the_new_fields(daemon):
     assert ds["get_key"]["url"] == "https://platform.deepseek.com/api_keys" and ds["suggested_tiers"]["cheap"] == "deepseek-flash"
     m = daemon.get("/api/models").json()
     assert m["providers"]["deepseek"]["health"]["state"] == "failed" and m["providers"]["anthropic"]["health"] is None
-    assert m["providers"]["google"]["suggested_tiers"]["strong"] == "gemini-3.1-pro-preview"
+    assert m["providers"]["google"]["suggested_tiers"]["strong"] == "gemini-4-carbon"
     assert KEY not in json.dumps(v) and KEY not in json.dumps(m)
 
 

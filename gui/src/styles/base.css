@@ -1,8 +1,9 @@
 /* 基底：Tailwind ＋ 主題倉庫 ＋ 全站共用的字型角色 class ＋ 材質。
    元件 CSS 在 board.css（從 d3-final/index.html 移植）。 */
 @import "tailwindcss";
-@import "../themes/d3.css";
-@import "../themes/i2.css";
+@import "../themes/riso.css";
+@import "../themes/kyo.css";
+@import "../themes/studio.css";
 
 /* Tailwind 只開放語意色；油墨三色刻意不開成 utility，免得被拿去當文字色（THEME.md §7） */
 @theme inline {
@@ -31,7 +32,8 @@
 @layer base {
   html, body { margin: 0; }
   body {
-    background: var(--paper);
+    background-color: var(--paper);
+    background-image: var(--page-wash, none);
     color: var(--ink);
     font: var(--fs-base) / var(--lh-body) var(--font-sans);
     -webkit-font-smoothing: antialiased;

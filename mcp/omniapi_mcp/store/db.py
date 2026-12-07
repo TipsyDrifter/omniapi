@@ -21,6 +21,7 @@ import json
 import logging
 import time
 import uuid
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Optional
 
@@ -219,6 +220,116 @@ def _flag_estimated(d: dict[str, Any]) -> dict[str, Any]:
     return d
 
 
+_TOOL_MODALITY: dict[str, str] = {
+    "chat": "text",
+    "complete_text": "text",
+    "generate_image": "image",
+    "edit_image": "image",
+    "generate_speech": "speech",
+    "generate_music": "music",
+    "edit_music": "music",
+    "compose_music": "music",
+    "music_lyrics": "music",
+    "music_utility": "music",
+    "transcribe_audio": "transcription",
+    "generate_video": "video",
+}
+
+_MODALITY_LABELS: dict[str, str] = {
+    "text": "文字・聊天",
+    "image": "圖片",
+    "speech": "語音",
+    "music": "音樂",
+    "transcription": "逐字稿",
+    "video": "短片",
+    "other": "其他",
+}
+
+
+def _parse_ymd(value: str) -> date:
+    if not isinstance(value, str) or len(value) != 10:
+        raise ValueError(f"invalid date {value!r}; expected YYYY-MM-DD")
+    try:
+        return datetime.strptime(value, "%Y-%m-%d").date()
+    except ValueError as e:
+        raise ValueError(f"invalid date {value!r}; expected YYYY-MM-DD") from e
+
+
+def _local_midnight_ts(d: date) -> float:
+    return datetime(d.year, d.month, d.day, 0, 0, 0).timestamp()
+
+
+def _snippet(val: Any, limit: int = 160) -> Optional[str]:
+    if not isinstance(val, str):
+        return None
+    s = " ".join(val.split())
+    if not s:
+        return None
+    return s if len(s) <= limit else s[:limit] + "…"
+
+
+def _extract_msg_text(content: Any) -> str:
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts = []
+        for p in content:
+            if isinstance(p, dict) and isinstance(p.get("text"), str):
+                parts.append(p["text"])
+            elif isinstance(p, str):
+                parts.append(p)
+        return " ".join(parts)
+    return ""
+
+
+def _compact_call(d: dict[str, Any]) -> dict[str, Any]:
+    """Return a list-friendly call row with short previews and without large args/result blobs."""
+    args = d.pop("args", None)
+    result = d.pop("result", None)
+    prompt_src: Any = None
+    has_system = False
+    has_messages = False
+    if isinstance(args, dict):
+        if isinstance(args.get("system"), str) and args["system"].strip():
+            has_system = True
+        msgs = args.get("messages")
+        if isinstance(msgs, list) and msgs:
+            has_messages = True
+            for m in msgs:
+                if isinstance(m, dict) and m.get("role") in ("system", "developer") and _extract_msg_text(m.get("content")).strip():
+                    has_system = True
+            for m in reversed(msgs):
+                if isinstance(m, dict) and m.get("role") == "user":
+                    t = _extract_msg_text(m.get("content"))
+                    if t.strip():
+                        prompt_src = t
+                        break
+        if prompt_src is None:
+            for k in ("prompt", "message", "text", "lyrics", "style", "title", "audio_path"):
+                if isinstance(args.get(k), str) and args[k].strip():
+                    prompt_src = args[k]
+                    break
+    reply_src: Any = None
+    has_reasoning = False
+    if isinstance(result, dict):
+        if isinstance(result.get("reasoning"), str) and result["reasoning"].strip():
+            has_reasoning = True
+        for k in ("text", "transcript", "lyrics", "message"):
+            if isinstance(result.get(k), str) and result[k].strip():
+                reply_src = result[k]
+                break
+    elif isinstance(result, str) and result.strip():
+        reply_src = result
+    if reply_src is None and isinstance(d.get("error"), str):
+        reply_src = d["error"]
+    d["preview_prompt"] = _snippet(prompt_src)
+    d["preview_reply"] = _snippet(reply_src)
+    d["has_system"] = has_system
+    d["has_reasoning"] = has_reasoning
+    d["has_messages"] = has_messages
+    return d
+
+
 class Store:
     def __init__(self, path: Path | None = None) -> None:
         self.path = path or (data_home() / "omniapi.db")
@@ -348,7 +459,15 @@ class Store:
         await self.db.commit()
 
     async def calls(
-        self, *, limit: int = 50, tool: str | None = None, since: float | None = None
+        self,
+        *,
+        limit: int = 50,
+        tool: str | None = None,
+        since: float | None = None,
+        before: float | None = None,
+        status: str | None = None,
+        q: str | None = None,
+        compact: bool = False,
     ) -> list[dict[str, Any]]:
         sql = "SELECT * FROM calls"
         where, params = [], []
@@ -357,69 +476,250 @@ class Store:
             where.append(f"tool IN ({', '.join('?' for _ in tools)})"); params += tools
         if since:
             where.append("ts>=?"); params.append(since)
+        if before:
+            where.append("ts<?"); params.append(before)
+        if status:
+            statuses = [s for s in status.split(",") if s]
+            where.append(f"status IN ({', '.join('?' for _ in statuses)})"); params += statuses
+        if q and q.strip():
+            like = f"%{q.strip()}%"
+            where.append("(model LIKE ? OR tool LIKE ? OR args_json LIKE ? OR result_json LIKE ? OR error LIKE ?)")
+            params += [like] * 5
         if where:
             sql += " WHERE " + " AND ".join(where)
         sql += " ORDER BY ts DESC LIMIT ?"
         params.append(limit)
         cur = await self.db.execute(sql, params)
-        return [_row(r) for r in await cur.fetchall()]
+        rows = [_row(r) for r in await cur.fetchall()]
+        if compact:
+            return [_compact_call(r) for r in rows if r is not None]
+        return rows
 
     async def call(self, call_id: str) -> Optional[dict[str, Any]]:
         cur = await self.db.execute("SELECT * FROM calls WHERE id=?", (call_id,))
         return _row(await cur.fetchone())
 
-    async def cost_summary(self, *, days: int = 30) -> dict[str, Any]:
-        since = time.time() - days * 86400
+    async def _resolve_cost_range(
+        self,
+        *,
+        days: int | None = None,
+        period: str | None = None,
+        start_date: str | None = None,
+        end_date: str | None = None,
+    ) -> tuple[str, int, str, str, float, float | None]:
+        today = date.today()
+        if start_date is not None or end_date is not None:
+            if period is not None and period != "custom":
+                raise ValueError(f"period={period!r} cannot be combined with start_date/end_date")
+            if not start_date or not end_date:
+                raise ValueError("start_date and end_date are both required for custom period")
+            period = "custom"
+
+        if period is None:
+            resolved_days = 30 if days is None else days
+            if resolved_days < 1:
+                raise ValueError("days must be >= 1")
+            now = time.time()
+            since = now - resolved_days * 86400
+            start_str = datetime.fromtimestamp(since).date().isoformat()
+            end_str = datetime.fromtimestamp(now).date().isoformat()
+            return f"{resolved_days}d", resolved_days, start_str, end_str, since, None
+
+        if period == "today":
+            return "today", 1, today.isoformat(), today.isoformat(), _local_midnight_ts(today), None
+
+        if period == "month":
+            first = today.replace(day=1)
+            return "month", (today - first).days + 1, first.isoformat(), today.isoformat(), _local_midnight_ts(first), None
+
+        if period in ("7d", "30d", "90d"):
+            n = int(period[:-1])
+            now = time.time()
+            since = now - n * 86400
+            start_str = datetime.fromtimestamp(since).date().isoformat()
+            end_str = datetime.fromtimestamp(now).date().isoformat()
+            return period, n, start_str, end_str, since, None
+
+        if period == "all":
+            cur = await self.db.execute(
+                "SELECT MIN(t) FROM (SELECT MIN(ts) AS t FROM calls UNION ALL SELECT MIN(started_at) AS t FROM runs) WHERE t IS NOT NULL"
+            )
+            row = await cur.fetchone()
+            min_ts = row[0] if row else None
+            start_d = datetime.fromtimestamp(float(min_ts)).date() if min_ts is not None else today
+            covered = max(1, (today - start_d).days + 1)
+            return "all", covered, start_d.isoformat(), today.isoformat(), 0.0, None
+
+        if period == "custom":
+            if not start_date or not end_date:
+                raise ValueError("start_date and end_date are required for custom period")
+            start_d = _parse_ymd(start_date)
+            end_d = _parse_ymd(end_date)
+            if start_d > end_d:
+                raise ValueError(f"start_date ({start_date}) must not be after end_date ({end_date})")
+            since = _local_midnight_ts(start_d)
+            until = _local_midnight_ts(end_d + timedelta(days=1))
+            return "custom", (end_d - start_d).days + 1, start_d.isoformat(), end_d.isoformat(), since, until
+
+        raise ValueError(f"invalid period: {period!r}")
+
+    async def cost_summary(
+        self,
+        *,
+        days: int | None = None,
+        period: str | None = None,
+        start_date: str | None = None,
+        end_date: str | None = None,
+    ) -> dict[str, Any]:
+        resolved_period, resolved_days, start_str, end_str, since, until = await self._resolve_cost_range(
+            days=days, period=period, start_date=start_date, end_date=end_date
+        )
+        time_where = "ts>=?" + (" AND ts<?" if until is not None else "")
+        time_params: tuple[Any, ...] = (since, until) if until is not None else (since,)
+
         cur = await self.db.execute(
             "SELECT COALESCE(model,'?') AS model, COUNT(*) AS n, COALESCE(SUM(cost_usd),0) AS cost,"
             " MAX(cost_estimated) AS cost_estimated"
-            " FROM calls WHERE ts>=? AND status IN ('ok','ticket') GROUP BY model ORDER BY cost DESC",
-            (since,),
+            f" FROM calls WHERE {time_where} AND status IN ('ok','ticket') GROUP BY model ORDER BY cost DESC",
+            time_params,
         )
         # a sum that includes at least one estimated row says so (cost_estimated: true)
         by_model = [_flag_estimated(dict(r)) for r in await cur.fetchall()]
+
+        cur = await self.db.execute(
+            "SELECT tool, COALESCE(model,'?') AS model, COUNT(*) AS n, COALESCE(SUM(cost_usd),0) AS cost,"
+            " MAX(cost_estimated) AS cost_estimated"
+            f" FROM calls WHERE {time_where} AND status IN ('ok','ticket') GROUP BY tool, COALESCE(model,'?')",
+            time_params,
+        )
+        mod_agg: dict[str, dict[str, Any]] = {}
+        mod_model_agg: dict[tuple[str, str], dict[str, Any]] = {}
+        for r in await cur.fetchall():
+            mod = _TOOL_MODALITY.get(r["tool"], "other")
+            n = int(r["n"])
+            cost = float(r["cost"] or 0.0)
+            est = bool(r["cost_estimated"])
+
+            m_entry = mod_agg.setdefault(mod, {
+                "modality": mod,
+                "label": _MODALITY_LABELS[mod],
+                "n": 0,
+                "cost": 0.0,
+                "cost_estimated": False,
+            })
+            m_entry["n"] += n
+            m_entry["cost"] += cost
+            m_entry["cost_estimated"] = m_entry["cost_estimated"] or est
+
+            mm_key = (mod, r["model"])
+            mm_entry = mod_model_agg.setdefault(mm_key, {
+                "modality": mod,
+                "model": r["model"],
+                "n": 0,
+                "cost": 0.0,
+                "cost_estimated": False,
+            })
+            mm_entry["n"] += n
+            mm_entry["cost"] += cost
+            mm_entry["cost_estimated"] = mm_entry["cost_estimated"] or est
+
+        by_modality = sorted(
+            (v for k, v in mod_agg.items() if not (k == "other" and v["cost"] == 0)),
+            key=lambda x: (-x["cost"], -x["n"]),
+        )
+        by_modality_model = sorted(
+            (v for (k, _m), v in mod_model_agg.items() if not (k == "other" and v["cost"] == 0)),
+            key=lambda x: (-x["cost"], -x["n"]),
+        )
+
         cur = await self.db.execute(
             "SELECT date(ts,'unixepoch','localtime') AS day, COUNT(*) AS n, COALESCE(SUM(cost_usd),0) AS cost,"
             " MAX(cost_estimated) AS cost_estimated"
-            " FROM calls WHERE ts>=? GROUP BY day ORDER BY day DESC",
-            (since,),
+            f" FROM calls WHERE {time_where} GROUP BY day ORDER BY day DESC",
+            time_params,
         )
         by_day = [_flag_estimated(dict(r)) for r in await cur.fetchall()]
         cur = await self.db.execute(
             "SELECT COALESCE(SUM(cost_usd),0) AS cost, COUNT(*) AS n, COALESCE(MAX(cost_estimated),0) AS cost_estimated"
-            " FROM calls WHERE ts>=?", (since,)
+            f" FROM calls WHERE {time_where}",
+            time_params,
         )
         total = _flag_estimated(dict(await cur.fetchone()))
-        return {"days": days, "total": total, "by_model": by_model, "by_day": by_day, "runs": await self._runs_ledger(since)}
+        return {
+            "days": resolved_days,
+            "period": resolved_period,
+            "start_date": start_str,
+            "end_date": end_str,
+            "since": since,
+            "until": until,
+            "total": total,
+            "by_model": by_model,
+            "by_modality": by_modality,
+            "by_modality_model": by_modality_model,
+            "by_day": by_day,
+            "runs": await self._runs_ledger(since, until),
+        }
 
-    async def _runs_ledger(self, since: float) -> dict[str, Any]:
+    async def _runs_ledger(self, since: float, until: float | None = None) -> dict[str, Any]:
         """派工帳：runs 表的 harness 自報 cost_usd。與工具呼叫帳（calls 表）口徑不同、不可相加。
 
         cost_usd 為 NULL（例如 Codex 不回報）不當 0：另計 unreported；某 harness 全部未回報時 cost 為 None。
         """
+        time_where = "started_at>=?" + (" AND started_at<?" if until is not None else "")
+        time_params: tuple[Any, ...] = (since, until) if until is not None else (since,)
+
         cur = await self.db.execute(
             "SELECT COALESCE(SUM(cost_usd),0) AS cost, COUNT(*) AS n,"
             " SUM(CASE WHEN cost_usd IS NULL THEN 1 ELSE 0 END) AS unreported"
-            " FROM runs WHERE started_at>=?",
-            (since,),
+            f" FROM runs WHERE {time_where}",
+            time_params,
         )
         total = dict(await cur.fetchone())
         total["unreported"] = total["unreported"] or 0
         cur = await self.db.execute(
             "SELECT harness, COUNT(*) AS n, SUM(cost_usd) AS cost,"
             " SUM(CASE WHEN cost_usd IS NULL THEN 1 ELSE 0 END) AS unreported"
-            " FROM runs WHERE started_at>=? GROUP BY harness"
+            f" FROM runs WHERE {time_where} GROUP BY harness"
             " ORDER BY (SUM(cost_usd) IS NULL), SUM(cost_usd) DESC, n DESC",
-            (since,),
+            time_params,
         )
         by_harness = [dict(r) for r in await cur.fetchall()]
+
+        cur = await self.db.execute(
+            "SELECT COALESCE(model,'?') AS model, harness, COUNT(*) AS cnt, MAX(started_at) AS last_at"
+            f" FROM runs WHERE {time_where} GROUP BY COALESCE(model,'?'), harness"
+            " ORDER BY cnt DESC, last_at DESC",
+            time_params,
+        )
+        primary_harness: dict[str, str] = {}
+        for r in await cur.fetchall():
+            primary_harness.setdefault(r["model"], r["harness"])
+
+        cur = await self.db.execute(
+            "SELECT COALESCE(model,'?') AS model, COUNT(*) AS n, SUM(cost_usd) AS cost,"
+            " SUM(CASE WHEN cost_usd IS NULL THEN 1 ELSE 0 END) AS unreported"
+            f" FROM runs WHERE {time_where} GROUP BY COALESCE(model,'?')"
+            " ORDER BY (SUM(cost_usd) IS NULL), SUM(cost_usd) DESC, n DESC",
+            time_params,
+        )
+        by_model = [
+            {
+                "model": r["model"],
+                "harness": primary_harness.get(r["model"], ""),
+                "n": r["n"],
+                "cost": r["cost"],
+                "unreported": r["unreported"] or 0,
+            }
+            for r in await cur.fetchall()
+        ]
+
         cur = await self.db.execute(
             "SELECT date(started_at,'unixepoch','localtime') AS day, COUNT(*) AS n, COALESCE(SUM(cost_usd),0) AS cost"
-            " FROM runs WHERE started_at>=? GROUP BY day ORDER BY day DESC",
-            (since,),
+            f" FROM runs WHERE {time_where} GROUP BY day ORDER BY day DESC",
+            time_params,
         )
         by_day = [dict(r) for r in await cur.fetchall()]
-        return {"total": total, "by_harness": by_harness, "by_day": by_day}
+        return {"total": total, "by_harness": by_harness, "by_model": by_model, "by_day": by_day}
 
     # ------------------------------------------------------------ conversations
     async def create_conversation(

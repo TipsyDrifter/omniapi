@@ -1,0 +1,133 @@
+/* =====================================================================
+   風格二：京・霜月（kyo）— 日系文藝書頁設計語言
+   · 淺色「白練霜月」（data-theme="kyo-light"）：溫潤白練和紙＋濃利休茶墨（14.2:1／7.2:1）＋熟柿與錆青磁點染
+   · 深色「宵墨霜月」（data-theme="kyo-dark"）：京都町家黒橡漆底＋胡粉白墨＋微光熟柿與青磁
+   · 氣氛色與字墨雙軌分離：柔和傳統色只做絹絲底暈、圓點與細線，所有文字與數字皆達高對比易讀性
+   ===================================================================== */
+
+[data-style="kyo"] {
+  --font-display: "Shippori Mincho B1", "Noto Serif TC", "PingFang TC", "Microsoft JhengHei", serif;
+  --font-kai: "Noto Serif TC", "Shippori Mincho B1", "PingFang TC", "Microsoft JhengHei", serif;
+  --font-label: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+  --font-sans: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+  --font-mono: "JetBrains Mono", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", monospace;
+  --display-wdth: 100;
+  --num-wdth: 100;
+
+  /* 書頁字級：收斂誇張海報大字，拉寬行高讓版面從容呼吸 */
+  --fs-hero: 44px;
+  --fs-num-l: 38px;
+  --fs-sec: 30px;
+  --fs-title: 28px;
+  --fs-logo: 32px;
+  --fs-num-m: 30px;
+  --fs-h2: 24px;
+  --fs-h3: 20px;
+  --fs-h4: 18px;
+  --fs-lead: 17px;
+  --fs-l: 15.5px;
+  --fs-base: 14px;
+  --fs-s: 13px;
+  --fs-xs: 12px;
+  --fs-m11: 11.5px;
+  --fs-m10: 10.5px;
+  --lh-num: 1.05;
+  --lh-title: 1.32;
+  --lh-body: 1.68;
+
+  /* 溫潤平滑過渡，不用滾筒分格跳動 */
+  --t-print: 180ms ease-out;
+  --t-stamp: 180ms ease-out;
+  --t-pick: 150ms ease;
+  --t-bar: 180ms ease;
+  --drum-anim: spin 2.4s linear infinite;
+
+  /* 關閉孔版雙色套印 */
+  --riso-pink-ovp: transparent;
+  --riso-blue-ovp: var(--ink);
+  --ovp-dx: 0px;
+  --ovp-dy: 0px;
+  --ovp-blend: normal;
+  --halftone: none;
+  --ledger-shadow: none;
+  --grain-opacity: 0;
+}
+
+/* ---------------- 2A. 淺色：白練霜月 ---------------- */
+[data-style="kyo"][data-scheme="light"],
+[data-theme="kyo-light"] {
+  color-scheme: light;
+  --paper: #f3eee1;
+  --paper-deep: #e9e1cf;
+  --ink: #25231d;
+  --ink-70: #544f43;
+  --ink-45: rgba(84, 79, 67, 0.45);
+  --ink-25: rgba(43, 42, 36, 0.18);
+  --ink-12: rgba(43, 42, 36, 0.09);
+
+  --kaki-dot: #c86b3c;
+  --seiji-dot: #7a9a8a;
+  --accent-num: #9e451c;
+  --accent-calm: #3b6353;
+
+  --riso-pink: #b8532a;
+  --riso-blue: #46705f;
+  --riso-yellow: #8a6114;
+
+  --h-claude-ink: #b8532a;
+  --h-claude-on: #f3eee1;
+  --h-codex-ink: #46705f;
+  --h-codex-on: #f3eee1;
+  --h-gemini-ink: #8a6114;
+  --h-gemini-on: #f3eee1;
+
+  --err-stripe: repeating-linear-gradient(135deg, rgba(158, 69, 28, 0.09) 0 1.5px, transparent 1.5px 6px);
+  --err-stripe-solid: repeating-linear-gradient(135deg, #8c3d19 0 1.5px, transparent 1.5px 4px);
+  --err-badge-bg: #8c3d19;
+  --err-badge-fg: #f7f3e8;
+  --seal-bg: #9e451c;
+  --seal-fg: #f7f3e8;
+  --page-wash:
+    repeating-linear-gradient(135deg, rgba(43, 42, 36, 0.012) 0 1px, transparent 1px 3px),
+    radial-gradient(1100px 600px at 12% -8%, rgba(122, 154, 138, 0.07), transparent 60%),
+    radial-gradient(900px 500px at 98% 15%, rgba(200, 107, 60, 0.05), transparent 55%);
+}
+
+/* ---------------- 2B. 深色：宵墨霜月 ---------------- */
+[data-style="kyo"][data-scheme="dark"],
+[data-theme="kyo-dark"] {
+  color-scheme: dark;
+  --paper: #181714;
+  --paper-deep: #22201b;
+  --ink: #ebe4d4;
+  --ink-70: #a8a08e;
+  --ink-45: rgba(168, 160, 142, 0.45);
+  --ink-25: rgba(235, 228, 212, 0.17);
+  --ink-12: rgba(235, 228, 212, 0.09);
+
+  --kaki-dot: #d97b4e;
+  --seiji-dot: #7da896;
+  --accent-num: #e0885c;
+  --accent-calm: #8cb8a5;
+
+  --riso-pink: #d97b4e;
+  --riso-blue: #72a18e;
+  --riso-yellow: #cfa446;
+
+  --h-claude-ink: #d97b4e;
+  --h-claude-on: #181714;
+  --h-codex-ink: #72a18e;
+  --h-codex-on: #181714;
+  --h-gemini-ink: #cfa446;
+  --h-gemini-on: #181714;
+
+  --err-stripe: repeating-linear-gradient(135deg, rgba(217, 123, 78, 0.13) 0 1.5px, transparent 1.5px 6px);
+  --err-stripe-solid: repeating-linear-gradient(135deg, #d97b4e 0 1.5px, transparent 1.5px 4px);
+  --err-badge-bg: #d97b4e;
+  --err-badge-fg: #181714;
+  --seal-bg: #d97b4e;
+  --seal-fg: #181714;
+  --page-wash:
+    radial-gradient(1000px 540px at 12% -8%, rgba(125, 168, 150, 0.06), transparent 60%),
+    radial-gradient(850px 460px at 95% 12%, rgba(217, 123, 78, 0.05), transparent 55%);
+}

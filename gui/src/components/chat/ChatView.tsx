@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ApiError } from "@/api/client";
+import { effortsOf } from "@/lib/catalog";
 import { useTier } from "@/lib/rwd";
-import type { ChatLive, ChatMessage } from "@/api/types";
+import type { ChatLive, ChatMessage, ReasoningEffort } from "@/api/types";
 import {
   cancelChat,
   editChat,
@@ -62,6 +63,7 @@ export default function ChatView({ id }: ChatViewProps) {
   const [actErr, setActErr] = useState<string | null>(null);
   /** 使用者在細列挑的模型；null＝沿用對話最後用的 */
   const [picked, setPicked] = useState<string | null>(null);
+  const [effort, setEffort] = useState("");
   const [editing, setEditing] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   /** 重新生成／切換的請求送出中（還沒等到 chat.started 或詳情）：先擋住第二下 */
@@ -132,7 +134,11 @@ export default function ChatView({ id }: ChatViewProps) {
   };
 
   const model = picked ?? conv?.model ?? "cheap";
-  const caps = capsOf(resolveChatModel(model, models).entry, !!models.data);
+  const resolvedEntry = resolveChatModel(model, models).entry;
+  const caps = capsOf(resolvedEntry, !!models.data);
+  const efforts = effortsOf(resolvedEntry);
+  const activeEffort = effort && efforts.includes(effort) ? effort : "";
+  const chatParams = activeEffort ? { reasoning_effort: activeEffort as ReasoningEffort } : undefined;
   const archived = conv?.status === "archived";
   const off: MsgOff = live ? "live" : archived ? "archived" : null;
   const msgs = (conv?.messages ?? []).filter((m) => m.role === "user" || m.role === "assistant");
@@ -156,7 +162,7 @@ export default function ChatView({ id }: ChatViewProps) {
     setEditing(null);
     setPending(true);
     stick.current = true;
-    regenerateChat(id, m.id, { model })
+    regenerateChat(id, m.id, { model, params: chatParams })
       .then(() => {
         // 從較早的回覆重新生成：分岔點下方說一句；最後一則就不另外說（‹ n/n › 本身就講清楚了）
         if (n > 0)
@@ -250,7 +256,7 @@ export default function ChatView({ id }: ChatViewProps) {
     setEditing(null);
     stick.current = true;
     try {
-      await sendChat(id, text, { model: picked ?? undefined, attachments });
+      await sendChat(id, text, { model: picked ?? undefined, params: chatParams, attachments });
       return true;
     } catch (e) {
       setSendErr(errMsg(e));
@@ -272,7 +278,7 @@ export default function ChatView({ id }: ChatViewProps) {
     const count = m.versions?.count ?? 1;
     clearForAction();
     stick.current = true;
-    await editChat(id, m.id, text, { attachments, original: m.attachments, model });
+    await editChat(id, m.id, text, { attachments, original: m.attachments, model, params: chatParams });
     setEditing(null);
     setNotice({
       key: ++noticeSeq,
@@ -409,6 +415,8 @@ export default function ChatView({ id }: ChatViewProps) {
       <ChatDock
         model={model}
         onModel={setPicked}
+        effort={activeEffort}
+        onEffort={setEffort}
         system={conv.system_prompt ?? ""}
         onSystem={(v) => updateChat(id, { system_prompt: v })}
         systemMode="save"

@@ -254,7 +254,7 @@ function FrameSlot({ which, src, can, name, picking, onPick, onSet, onSize }: { 
     const u = await up.run(f);
     if (!u) return;
     if (u.kind !== "image") {
-      up.setErr("這不是圖：首幀與尾幀要放 png、jpg 或 webp。");
+      up.setErr("首幀與尾幀請放入圖片（png、jpg 或 webp）。");
       return;
     }
     onSet({ ref: { upload_id: u.id }, name: u.filename, url: api.uploadFileUrl(u.id), from: "upload", bytes: u.bytes, mime: u.mime });

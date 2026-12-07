@@ -89,6 +89,7 @@ class RunManager:
                 "max_turns": spec.max_turns,
                 "resume_run_id": spec.resume_run_id,
                 "resume_session_id": spec.resume_session_id,
+                **({"effort": spec.effort} if spec.effort else {}),
             },
         )
         self._adapters[run_id] = adapter

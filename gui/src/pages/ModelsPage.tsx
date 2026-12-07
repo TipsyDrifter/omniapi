@@ -1,6 +1,6 @@
 import { Fragment, useDeferredValue, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import type { GenModel, ModelEntry, ModelsResponse, OrImageParams, SettingsView, Slot } from "@/api/types";
+import type { AALeaderboardRow, GenModel, ModelEntry, ModelsResponse, OrImageParams, SettingsView, Slot } from "@/api/types";
 import { SLOTS } from "@/api/types";
 import {
   allModels,
@@ -32,9 +32,10 @@ import {
   type Modality,
 } from "@/lib/catalog";
 import { harnessClass, harnessName } from "@/lib/format";
-import { RankBadge, byPopularity } from "@/components/ModelFilterBar";
+import { RankBadge, byPopularity, canonicalKeyOf } from "@/components/ModelFilterBar";
 import { useTier } from "@/lib/rwd";
-import { loadModels, useSettings } from "@/store/settings";
+import { loadModels, refreshModels, useSettings } from "@/store/settings";
+import { useBoard } from "@/store/board";
 import { loadOptions, useMake } from "@/store/make";
 import { audioPricedApart, durTxt, orderRatios, perSecondSpan, perTxt, sortRes, videoPrice, vparams, vUsd, type VideoPrice } from "@/components/make";
 
@@ -43,6 +44,7 @@ import { audioPricedApart, durTxt, orderRatios, perSecondSpan, perTxt, sortRes, 
    快下架的放最上面，先講「你的設定用到哪個」；已下架的收在名單最底下可展開；OpenRouter 現查的照 API 回來的顯示。 */
 
 type ModF = Modality | "all";
+type SortKind = "popular" | "aa_pareto" | "aa_cost" | "aa_time" | "aa_speed" | "provider" | "price" | "sunset" | "name";
 interface Filt {
   mod: ModF;
   q: string;
@@ -50,9 +52,11 @@ interface Filt {
   status: "live" | "sunset";
   caps: string[];
   usable: boolean;
-  sort: "popular" | "provider" | "price" | "sunset" | "name";
+  paretoOnly: boolean;
+  dedup: boolean;
+  sort: SortKind;
 }
-const F0: Filt = { mod: "text", q: "", provs: [], status: "live", caps: [], usable: false, sort: "popular" };
+const F0: Filt = { mod: "text", q: "", provs: [], status: "live", caps: [], usable: false, paretoOnly: false, dedup: false, sort: "popular" };
 const MAX_ROWS = 200;
 /** 影片的能力字（audio 在文字模型是「收音訊」，影片是「有聲音」） */
 const VIDEO_CAP_ZH: Record<string, string> = { first_frame: "收首幀", last_frame: "收尾幀", audio: "有聲音" };
@@ -128,13 +132,34 @@ export default function ModelsPage() {
   const list = useMemo(() => {
     let l = all.filter((m) => f.mod === "all" || m.modality === f.mod);
     l = f.status === "sunset" ? l.filter(isSunset) : l.filter((m) => !isRetired(m));
+    if (f.dedup) {
+      const best = new Map<string, ModelEntry>();
+      const scoreOf = (m: ModelEntry) =>
+        (callable(uOf(m)) ? 100 : 0) + (m.provider !== "openrouter" ? 20 : 0) + (m.status === "current" ? 5 : m.status === "deprecated" ? 2 : 0);
+      for (const m of l) {
+        const k = canonicalKeyOf(m);
+        const prev = best.get(k);
+        if (!prev || scoreOf(m) > scoreOf(prev)) best.set(k, m);
+      }
+      l = l.filter((m) => best.get(canonicalKeyOf(m)) === m);
+    }
     if (f.provs.length) l = l.filter((m) => f.provs.includes(slotOf(m.provider, data) as Slot));
     if (f.caps.length) l = l.filter((m) => f.caps.every((c) => hasCap(m, c)));
     if (f.usable) l = l.filter((m) => callable(uOf(m)));
+    if (f.paretoOnly) l = l.filter((m) => !!(m.aa_metrics?.pareto_cost || m.aa_metrics?.pareto_time));
     if (dq) l = l.filter((m) => `${m.id} ${m.name ?? ""} ${label(m.provider)} ${m.vendor_label ?? ""}`.toLowerCase().includes(dq));
     const pr = (m: ModelEntry) => provOrder.indexOf(m.provider);
     const st = (m: ModelEntry) => (m.status === "current" ? 0 : m.status === "deprecated" ? 1 : 2);
+    const isPar = (m: ModelEntry) => (m.aa_metrics?.pareto_cost || m.aa_metrics?.pareto_time ? 0 : 1);
     if (f.sort === "price") l = [...l].sort((a, b) => (priceMain(a)?.key ?? 1e9) - (priceMain(b)?.key ?? 1e9));
+    else if (f.sort === "aa_pareto")
+      l = [...l].sort((a, b) => isPar(a) - isPar(b) || (b.aa_metrics?.score ?? -1) - (a.aa_metrics?.score ?? -1) || byPopularity(a, b) || pr(a) - pr(b));
+    else if (f.sort === "aa_cost")
+      l = [...l].sort((a, b) => (a.aa_metrics?.cost_per_task ?? 1e9) - (b.aa_metrics?.cost_per_task ?? 1e9) || byPopularity(a, b) || pr(a) - pr(b));
+    else if (f.sort === "aa_time")
+      l = [...l].sort((a, b) => (a.aa_metrics?.time_per_task_min ?? 1e9) - (b.aa_metrics?.time_per_task_min ?? 1e9) || byPopularity(a, b) || pr(a) - pr(b));
+    else if (f.sort === "aa_speed")
+      l = [...l].sort((a, b) => (b.aa_metrics?.speed_tps ?? -1) - (a.aa_metrics?.speed_tps ?? -1) || byPopularity(a, b) || pr(a) - pr(b));
     else if (f.sort === "sunset") l = [...l].sort((a, b) => (a.shutdown || "9999").localeCompare(b.shutdown || "9999") || st(a) - st(b));
     else if (f.sort === "name") l = [...l].sort((a, b) => a.id.localeCompare(b.id));
     // 熱門：Artificial Analysis 各榜的名次（沒上榜的照供應商、狀態排在後面）
@@ -159,13 +184,14 @@ export default function ModelsPage() {
 
   const soon = live.filter(soonSunset).sort((a, b) => a.shutdown!.localeCompare(b.shutdown!));
   const mine = all.filter((m) => (isSunset(m) || isRetired(m)) && usedBy(settings, m.id).length);
-  const nearest = soon.length ? daysLeft(soon[0].shutdown!) : null;
+  const upcomingDays = soon.map((m) => daysLeft(m.shutdown!)).filter((d) => d >= 0);
+  const nearest = upcomingDays.length ? upcomingDays[0] : soon.length ? -1 : null;
   const cnt = (mod: ModF) => (mod === "all" ? live : live.filter((m) => m.modality === mod)).length;
   const onlySunset = () => {
     setF((x) => ({ ...x, status: "sunset", mod: "all", sort: "sunset" }));
     setSel(null);
   };
-  const activeCount = f.provs.length + f.caps.length + (f.usable ? 1 : 0) + (f.status !== "live" ? 1 : 0);
+  const activeCount = f.provs.length + f.caps.length + (f.usable ? 1 : 0) + (f.paretoOnly ? 1 : 0) + (f.dedup ? 1 : 0) + (f.status !== "live" ? 1 : 0);
   const pick = (id: string) => {
     const m = idx.get(id);
     if (m && f.mod !== "all" && m.modality !== f.mod) upd({ mod: m.modality as Modality });
@@ -183,8 +209,8 @@ export default function ModelsPage() {
       {soon.length || mine.length ? (
         <div className="mp-alert" role="status">
           <span className="big">
-            {nearest ?? "—"}
-            <small>天</small>
+            {nearest == null ? "—" : nearest < 0 ? "已過" : nearest}
+            {nearest != null && nearest >= 0 ? <small>天</small> : null}
           </span>
           <div className="body">
             <b className="t">快下架</b>
@@ -238,18 +264,21 @@ export default function ModelsPage() {
         </div>
       ) : null}
       <div className="mp-mods" role="group" aria-label="模態">
-        <button type="button" className="all" aria-pressed={f.mod === "all"} onClick={() => upd({ mod: "all", caps: [] })}>
+        <button type="button" className="all" aria-pressed={f.mod === "all"} onClick={() => upd({ mod: "all", caps: [], paretoOnly: false })}>
           <b>全部</b>
           <span className="n">{cnt("all")}</span>
         </button>
         {MOD_ORDER.map((k) => (
-          <button key={k} type="button" aria-pressed={f.mod === k} onClick={() => upd({ mod: k, caps: [] })}>
+          <button key={k} type="button" aria-pressed={f.mod === k} onClick={() => upd({ mod: k, caps: [], paretoOnly: k === "text" ? f.paretoOnly : false })}>
             <Wg m={k} cls="" />
             <b>{MOD[k].zh}</b>
             <span className="n">{cnt(k)}</span>
           </button>
         ))}
       </div>
+      {f.mod === "text" && data.leaderboards?.boards?.text?.rows?.length ? (
+        <AAParetoPanel data={data} idx={idx} selected={selected} pick={pick} />
+      ) : null}
       <div className="mp-grid">
         <aside className="mf-rail" aria-label="篩選">
           {filterGroups}
@@ -261,9 +290,17 @@ export default function ModelsPage() {
               <input type="search" placeholder="id、名稱、供應商" value={f.q} onChange={(e) => upd({ q: e.target.value })} aria-label="搜尋模型" />
             </label>
             <select aria-label="排序" value={f.sort} onChange={(e) => upd({ sort: e.target.value as Filt["sort"] })}>
-              <option value="popular">熱門（AA 名次）</option>
+              <option value="popular">熱門（AA 智慧／Elo 名次）</option>
+              {f.mod === "text" || f.mod === "all" ? (
+                <>
+                  <option value="aa_pareto">AA 帕雷托最佳優先</option>
+                  <option value="aa_cost">AA 單題成本 低→高</option>
+                  <option value="aa_time">AA 單題耗時 快→慢</option>
+                  <option value="aa_speed">AA 輸出速度 快→慢</option>
+                </>
+              ) : null}
               <option value="provider">依供應商</option>
-              <option value="price">價格 低→高</option>
+              <option value="price">單價 低→高</option>
               <option value="sunset">下架日 近→遠</option>
               <option value="name">依 id</option>
             </select>
@@ -297,16 +334,37 @@ export default function ModelsPage() {
 }
 
 function ModelsHead({ data }: { data: ModelsResponse | null }) {
+  const refreshing = useSettings((s) => s.modelsRefreshing);
+  const offline = useBoard((s) => !!s.status?.offline);
+  const meta = data?.catalog_meta;
+  const curatedN = data ? allModels(data).filter((m) => m.status !== "discovered").length : 0;
   return (
     <div className="sechead sm-head">
       <h2 className="ovp" data-t="Models">
         Models
       </h2>
       <span className="zh">模型</span>
-      <span className="sub">查價格、狀態、能力。要用哪個，在派工頁、生成頁挑</span>
+      <span className="sub">查閱各模態模型的價格、能力與下架日；實際使用時在聊天、生成或新委託裡挑選</span>
       {data ? (
-        <span className="aside x-s">
-          目錄 <span className="code">{data.updated ?? "—"}</span> · 整理過的 <span className="n">{allModels(data).filter((m) => m.status !== "discovered").length}</span> 個 · 另外現查
+        <span className="aside x-s mp-meta">
+          <span>
+            目錄 <span className="code">{data.updated ?? "—"}</span>
+            {meta?.source === "remote" ? "（遠端熱更新）" : ""} · 整理過的 <span className="n">{curatedN}</span> 個
+            {meta?.models_dev_count ? (
+              <>
+                {" "}· 社群定價表 <span className="n">{meta.models_dev_count}</span> 筆
+              </>
+            ) : null}
+          </span>
+          <button
+            type="button"
+            className="btn mp-refresh"
+            disabled={refreshing || offline}
+            title={offline ? "離線沙盒模式下不會對外拉取目錄" : "拉取最新遠端目錄、社群定價表與各家線上名單"}
+            onClick={() => void refreshModels()}
+          >
+            {refreshing ? "更新中…" : "重新整理目錄"}
+          </button>
         </span>
       ) : null}
     </div>
@@ -366,6 +424,16 @@ function FilterGroups({ f, upd, all, data, settings }: { f: Filt; upd: (p: Parti
           </span>
           <span className="n" />
         </button>
+        <button type="button" className="ck2" aria-pressed={f.dedup} onClick={() => upd({ dedup: !f.dedup })}>
+          <span>合併跨通道重複模型</span>
+          <span className="n" />
+        </button>
+        {f.mod === "text" ? (
+          <button type="button" className="ck2" aria-pressed={f.paretoOnly} onClick={() => upd({ paretoOnly: !f.paretoOnly })}>
+            <span>只看 AA 帕雷托最佳</span>
+            <span className="n">{base.filter((m) => !isRetired(m) && !!(m.aa_metrics?.pareto_cost || m.aa_metrics?.pareto_time)).length}</span>
+          </button>
+        ) : null}
       </div>
       {capDefs.length ? (
         <div className="mf-g">
@@ -413,6 +481,8 @@ function ModelList(props: {
   f.provs.forEach((s) => chips.push([settings?.providers[s]?.label ?? s, () => upd({ provs: f.provs.filter((x) => x !== s) })]));
   f.caps.forEach((c) => chips.push([(f.mod === "video" ? VIDEO_CAP_ZH[c] : undefined) ?? CAP_ZH[c] ?? c, () => upd({ caps: f.caps.filter((x) => x !== c) })]));
   if (f.usable) chips.push(["只看能用的", () => upd({ usable: false })]);
+  if (f.dedup) chips.push(["合併重複通道", () => upd({ dedup: false })]);
+  if (f.paretoOnly) chips.push(["只看帕雷托最佳", () => upd({ paretoOnly: false })]);
   if (f.q) chips.push([`搜「${f.q}」`, () => upd({ q: "" })]);
 
   const row = (m: ModelEntry) => {
@@ -434,6 +504,14 @@ function ModelList(props: {
               {m.name ?? ""}
               {f.mod === "all" ? ` · ${MOD[m.modality as Modality]?.zh ?? m.modality}` : ""}
               {f.sort !== "provider" ? ` · ${label(m.provider)}` : ""}
+              {m.aa_metrics && (m.aa_metrics.cost_per_task != null || m.aa_metrics.time_per_task_min != null || m.aa_metrics.speed_tps != null) ? (
+                <span className="mr-aa">
+                  {" · AA "}
+                  {m.aa_metrics.cost_per_task != null ? `單題 $${m.aa_metrics.cost_per_task.toFixed(2)}` : ""}
+                  {m.aa_metrics.time_per_task_min != null ? `${m.aa_metrics.cost_per_task != null ? " / " : ""}${m.aa_metrics.time_per_task_min.toFixed(1)} 分` : ""}
+                  {m.aa_metrics.speed_tps != null ? ` / ${Math.round(m.aa_metrics.speed_tps)} tok/s` : ""}
+                </span>
+              ) : null}
             </small>
           </span>
           <span className="mr-tags">
@@ -592,7 +670,7 @@ function VideoLive({ orKey, n }: { orKey: boolean; n: number }) {
       {!orKey && !sandbox ? (
         <>
           <span className="st none">沒有 key</span>
-          <span>影片這一版都經 OpenRouter 生：貼了 OpenRouter 的 key 之後現查名單與每秒價格（每天更新）。</span>
+          <span>短片模型多數經 OpenRouter 呼叫（Google 的 Gemini Omni 則用 Google key 直連）；貼上 OpenRouter key 後會即時查詢完整名單與每秒單價。</span>
           <Link className="lnk" to="/settings?p=openrouter">
             去設定貼 key →
           </Link>
@@ -677,7 +755,13 @@ function Detail({ m, data, settings, pick, inline }: { m: ModelEntry; data: Mode
   const rows = Object.entries(p).filter(([, v]) => typeof v === "number") as [string, number][];
   const lc = p.long_context as { input?: number; output?: number } | undefined;
   const peak = p.peak as { multiplier?: number; utc_hours?: [number, number][] } | undefined;
-  const pnote = [typeof p.note === "string" ? p.note : "", peak?.utc_hours ? `尖峰：UTC ${peak.utc_hours.map(([a, b]) => `${a}–${b} 點`).join("、")}` : ""].filter(Boolean).join("；");
+  const pnote = [
+    p.source === "models.dev" ? "定價與能力由 models.dev 自動補齊" : "",
+    typeof p.note === "string" ? p.note : "",
+    peak?.utc_hours ? `尖峰：UTC ${peak.utc_hours.map(([a, b]) => `${a}–${b} 點`).join("、")}` : "",
+  ]
+    .filter(Boolean)
+    .join("；");
   const caps = capList(m);
   const L = slot ? settings?.providers[slot]?.label ?? slot : m.provider;
   const [copied, setCopied] = useState(false);
@@ -800,6 +884,7 @@ function Detail({ m, data, settings, pick, inline }: { m: ModelEntry; data: Mode
             <span className="nil">目錄沒有定價</span>
           )}
         </div>
+        {m.rank_badge || m.aa_metrics ? <AADetailSection m={m} data={data} /> : null}
         {m.image_params ? <OrParams ip={m.image_params} /> : null}
         {m.modality === "video" && m.video_params ? <OrVideoParams m={m} /> : null}
         <div className="sec">
@@ -984,5 +1069,350 @@ function OrParams({ ip }: { ip: OrImageParams }) {
         </tbody>
       </table>
     </div>
+  );
+}
+
+function normMatchId(id: string): string {
+  let s = id.trim().toLowerCase().replace(/^~/, "");
+  if (s.includes(":")) s = s.split(":")[0];
+  return s.replace(/\./g, "-");
+}
+
+function resolveBoardCatalogId(row: AALeaderboardRow, idx: Map<string, ModelEntry>): string | null {
+  const ids = row.ids ?? [];
+  // 優先挑選直連 id，再退回經 OpenRouter 的 vendor/id
+  const sorted = [...ids].sort((a, b) => (a.id.includes("/") ? 1 : 0) - (b.id.includes("/") ? 1 : 0));
+  for (const item of sorted) {
+    if (idx.has(item.id)) return item.id;
+  }
+  return null;
+}
+
+/** 模型詳情欄：Artificial Analysis 多維度基準與思考強度曲線 */
+function AADetailSection({ m, data }: { m: ModelEntry; data: ModelsResponse }) {
+  const aa = m.aa_metrics;
+  const badge = m.rank_badge;
+  const textRows = data.leaderboards?.boards?.text?.rows ?? [];
+  const normSelf = normMatchId(m.id);
+  const matchedRow =
+    m.modality === "text"
+      ? textRows.find((r) => (r.ids ?? []).some((i) => normMatchId(i.id) === normSelf || normMatchId(i.id).endsWith(`/${m.canonical_id ?? normSelf}`)))
+      : undefined;
+  const curve = matchedRow?.effort_curve ?? [];
+  const paretoText =
+    aa?.pareto_cost && aa?.pareto_time
+      ? "成本與耗時雙前緣"
+      : aa?.pareto_cost
+        ? "單題成本前緣（同級最省）"
+        : aa?.pareto_time
+          ? "單題耗時前緣（同級最快）"
+          : null;
+
+  return (
+    <div className="sec">
+      <span className="k10">Artificial Analysis 實測基準</span>
+      <table className="ptab">
+        <tbody>
+          {badge ? (
+            <tr>
+              <td>{badge.label}榜名次</td>
+              <td className="v">
+                #{badge.rank}
+                {badge.score != null ? `（${badge.board === "text" ? `指數 ${badge.score}` : `Elo ${Math.round(badge.score)}`}）` : ""}
+              </td>
+            </tr>
+          ) : null}
+          {paretoText ? (
+            <tr>
+              <td>帕雷托前緣</td>
+              <td className="v">{paretoText}</td>
+            </tr>
+          ) : null}
+          {aa?.cost_per_task != null ? (
+            <tr>
+              <td>單題平均成本</td>
+              <td className="v">${aa.cost_per_task.toFixed(2)}</td>
+            </tr>
+          ) : null}
+          {aa?.time_per_task_min != null ? (
+            <tr>
+              <td>單題平均耗時</td>
+              <td className="v">{aa.time_per_task_min.toFixed(1)} 分鐘</td>
+            </tr>
+          ) : null}
+          {aa?.speed_tps != null ? (
+            <tr>
+              <td>輸出速度</td>
+              <td className="v">
+                {aa.speed_tps.toFixed(1)} tok/s{aa.ttfa_s != null ? ` · 首字 ${aa.ttfa_s.toFixed(1)}s` : ""}
+              </td>
+            </tr>
+          ) : null}
+          {aa?.coding_tb != null || aa?.coding_fc != null || aa?.omniscience != null ? (
+            <tr>
+              <td>分項實測</td>
+              <td className="v">
+                {[
+                  aa?.coding_tb != null ? `Terminal ${aa.coding_tb}` : "",
+                  aa?.coding_fc != null ? `工具 ${aa.coding_fc}` : "",
+                  aa?.omniscience != null ? `知識 ${aa.omniscience}` : "",
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </td>
+            </tr>
+          ) : null}
+        </tbody>
+      </table>
+      {curve.length > 1 ? (
+        <div className="aa-curve">
+          <span className="k10">思考強度實測曲線</span>
+          <table className="vd-ptab">
+            <thead>
+              <tr>
+                <th>檔位</th>
+                <th className="r">智慧指數</th>
+                <th className="r">單題成本</th>
+                <th className="r">單題耗時</th>
+              </tr>
+            </thead>
+            <tbody>
+              {curve.map((pt) => (
+                <tr key={pt.effort}>
+                  <td className="code">{pt.effort}</td>
+                  <td className="r n">{pt.score.toFixed(1)}</td>
+                  <td className="r n">{pt.cost_per_task != null ? `$${pt.cost_per_task.toFixed(2)}` : "—"}</td>
+                  <td className="r n">{pt.time_per_task_min != null ? `${pt.time_per_task_min.toFixed(1)}m` : "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** 文字模態頂部：Artificial Analysis 帕雷托前緣散點圖（智慧 × 單題成本／耗時）＋前緣清單 */
+function AAParetoPanel({
+  data,
+  idx,
+  selected,
+  pick,
+}: {
+  data: ModelsResponse;
+  idx: Map<string, ModelEntry>;
+  selected: ModelEntry | null;
+  pick: (id: string) => void;
+}) {
+  const board = data.leaderboards?.boards?.text;
+  const rows = board?.rows ?? [];
+  const [axis, setAxis] = useState<"cost" | "time">("cost");
+  const [open, setOpen] = useState(true);
+  const [hoverRank, setHoverRank] = useState<number | null>(null);
+
+  const pts = useMemo(() => {
+    const out: {
+      row: AALeaderboardRow;
+      xVal: number;
+      yVal: number;
+      pareto: boolean;
+      catalogId: string | null;
+    }[] = [];
+    for (const r of rows) {
+      const yVal = r.score;
+      const xVal = axis === "cost" ? r.cost_per_task : r.time_per_task_min;
+      if (typeof yVal !== "number" || typeof xVal !== "number" || xVal <= 0) continue;
+      const pareto = axis === "cost" ? !!r.pareto_cost : !!r.pareto_time;
+      out.push({ row: r, xVal, yVal, pareto, catalogId: resolveBoardCatalogId(r, idx) });
+    }
+    return out;
+  }, [rows, axis, idx]);
+
+  if (!pts.length) return null;
+
+  const W = 560;
+  const H = 216;
+  const PAD = { l: 42, r: 22, t: 18, b: 30 };
+  const pw = W - PAD.l - PAD.r;
+  const ph = H - PAD.t - PAD.b;
+
+  const logs = pts.map((p) => Math.log10(p.xVal));
+  const minLog = Math.floor(Math.min(...logs) * 2) / 2 - 0.12;
+  const maxLog = Math.ceil(Math.max(...logs) * 2) / 2 + 0.12;
+  const ys = pts.map((p) => p.yVal);
+  const minY = Math.max(0, Math.floor(Math.min(...ys) / 5) * 5 - 2);
+  const maxY = Math.ceil(Math.max(...ys) / 5) * 5 + 2;
+
+  const xPx = (v: number) => PAD.l + ((Math.log10(v) - minLog) / Math.max(0.1, maxLog - minLog)) * pw;
+  const yPx = (v: number) => PAD.t + (1 - (v - minY) / Math.max(1, maxY - minY)) * ph;
+
+  const frontier = [...pts.filter((p) => p.pareto)].sort((a, b) => a.xVal - b.xVal);
+  const frontierTable = [...frontier].sort((a, b) => b.yVal - a.yVal);
+  const polyPoints = frontier.map((p) => `${xPx(p.xVal).toFixed(1)},${yPx(p.yVal).toFixed(1)}`).join(" ");
+
+  const xTicks = axis === "cost" ? [0.05, 0.2, 1, 5, 25] : [0.5, 1.5, 5, 15, 45];
+  const validXTicks = xTicks.filter((t) => Math.log10(t) >= minLog && Math.log10(t) <= maxLog);
+  const yStep = maxY - minY > 24 ? 10 : 5;
+  const yTicks: number[] = [];
+  for (let y = Math.ceil(minY / yStep) * yStep; y <= maxY; y += yStep) yTicks.push(y);
+
+  const selNorm = selected ? canonicalKeyOf(selected) : null;
+  const isSel = (p: (typeof pts)[number]) =>
+    !!(selected && (p.catalogId === selected.id || (p.catalogId && idx.get(p.catalogId) && canonicalKeyOf(idx.get(p.catalogId)!) === selNorm)));
+  const activePt = pts.find((p) => p.row.rank === hoverRank) ?? pts.find(isSel) ?? frontierTable[0] ?? pts[0];
+
+  return (
+    <section className="aa-panel" aria-label="Artificial Analysis 帕雷托前緣與多維度排行">
+      <div className="aa-head">
+        <div className="aa-title">
+          <b>Artificial Analysis 帕雷托前緣</b>
+          <span className="aa-ver">
+            {board?.version ?? "Intelligence Index"} · 越靠左上代表同級智慧下{axis === "cost" ? "單題成本越低" : "單題耗時越快"}
+          </span>
+        </div>
+        <div className="aa-ctrl">
+          <div className="mk-seg mf-seg" role="group" aria-label="帕雷托橫軸指標">
+            <button type="button" aria-pressed={axis === "cost"} onClick={() => setAxis("cost")}>
+              智慧 × 單題成本
+            </button>
+            <button type="button" aria-pressed={axis === "time"} onClick={() => setAxis("time")}>
+              智慧 × 單題耗時
+            </button>
+          </div>
+          <button type="button" className="btn soft" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+            {open ? "收起圖表" : "展開圖表"}
+          </button>
+        </div>
+      </div>
+      {open ? (
+        <div className="aa-body">
+          <div className="aa-plot">
+            <svg viewBox={`0 0 ${W} ${H}`} className="aa-svg" role="img" aria-label={axis === "cost" ? "智慧指數對單題成本散點圖" : "智慧指數對單題耗時散點圖"}>
+              {yTicks.map((yt) => {
+                const y = yPx(yt);
+                return (
+                  <g key={`y-${yt}`}>
+                    <line x1={PAD.l} y1={y} x2={W - PAD.r} y2={y} className="aa-grid" />
+                    <text x={PAD.l - 6} y={y + 3.5} textAnchor="end" className="aa-tick">
+                      {yt}
+                    </text>
+                  </g>
+                );
+              })}
+              {validXTicks.map((xt) => {
+                const x = xPx(xt);
+                return (
+                  <g key={`x-${xt}`}>
+                    <line x1={x} y1={PAD.t} x2={x} y2={H - PAD.b} className="aa-grid v" />
+                    <text x={x} y={H - 10} textAnchor="middle" className="aa-tick">
+                      {axis === "cost" ? `$${xt}` : `${xt}m`}
+                    </text>
+                  </g>
+                );
+              })}
+              <line x1={PAD.l} y1={H - PAD.b} x2={W - PAD.r} y2={H - PAD.b} className="aa-axis" />
+              <line x1={PAD.l} y1={PAD.t} x2={PAD.l} y2={H - PAD.b} className="aa-axis" />
+              <text x={PAD.l + 6} y={PAD.t + 11} className="aa-hint">
+                ↖ 帕雷托最佳方向（高智慧・{axis === "cost" ? "低單題成本" : "快完成時間"}）
+              </text>
+              {frontier.length > 1 ? <polyline points={polyPoints} fill="none" className="aa-line" /> : null}
+              {pts.map((p) => {
+                const cx = xPx(p.xVal);
+                const cy = yPx(p.yVal);
+                const on = isSel(p) || hoverRank === p.row.rank;
+                return (
+                  <g
+                    key={p.row.rank}
+                    className={`aa-pt${p.pareto ? " is-pareto" : ""}${on ? " is-on" : ""}${p.catalogId ? " is-link" : ""}`}
+                    onMouseEnter={() => setHoverRank(p.row.rank)}
+                    onMouseLeave={() => setHoverRank(null)}
+                    onClick={() => p.catalogId && pick(p.catalogId)}
+                  >
+                    <title>
+                      {`${p.row.name}（#${p.row.rank}）· 指數 ${p.yVal} · 單題 ${
+                        p.row.cost_per_task != null ? `$${p.row.cost_per_task.toFixed(2)}` : "—"
+                      } · ${p.row.time_per_task_min != null ? `${p.row.time_per_task_min.toFixed(1)} 分` : "—"}`}
+                    </title>
+                    {on ? <circle cx={cx} cy={cy} r={8.5} className="aa-ring" /> : null}
+                    {p.pareto ? (
+                      <rect x={cx - 3.6} y={cy - 3.6} width={7.2} height={7.2} className="aa-dot pareto" />
+                    ) : (
+                      <circle cx={cx} cy={cy} r={3.3} className="aa-dot" />
+                    )}
+                  </g>
+                );
+              })}
+              {frontier.map((p, i) => {
+                const cx = xPx(p.xVal);
+                const cy = yPx(p.yVal);
+                const nearRight = cx > W - 120;
+                const dy = i % 2 === 0 ? -7 : 13;
+                const shortName = p.row.name.replace(/\s*\([^)]*\)\s*$/, "");
+                return (
+                  <text
+                    key={`lbl-${p.row.rank}`}
+                    x={nearRight ? cx - 6 : cx + 6}
+                    y={Math.max(PAD.t + 10, Math.min(H - PAD.b - 4, cy + dy))}
+                    textAnchor={nearRight ? "end" : "start"}
+                    className="aa-plbl"
+                    onClick={() => p.catalogId && pick(p.catalogId)}
+                  >
+                    {shortName}
+                  </text>
+                );
+              })}
+            </svg>
+            {activePt ? (
+              <div className="aa-readout">
+                <span className="aa-rk n">#{activePt.row.rank}</span>
+                <b>{activePt.row.name}</b>
+                <span className="n">指數 {activePt.row.score?.toFixed(1)}</span>
+                {activePt.row.cost_per_task != null ? <span className="n">單題 ${activePt.row.cost_per_task.toFixed(2)}</span> : null}
+                {activePt.row.time_per_task_min != null ? <span className="n">耗時 {activePt.row.time_per_task_min.toFixed(1)} 分</span> : null}
+                {activePt.row.speed_tps != null ? <span className="n">{Math.round(activePt.row.speed_tps)} tok/s</span> : null}
+                {activePt.catalogId ? (
+                  <button type="button" className="lnk" onClick={() => pick(activePt.catalogId!)}>
+                    查看 <span className="code">{activePt.catalogId}</span> →
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+          <div className="aa-front">
+            <div className="aa-fh">
+              <span>帕雷托最佳前緣（{frontierTable.length} 款）</span>
+              <span className="r">{axis === "cost" ? "指數 / 單題成本" : "指數 / 單題耗時"}</span>
+            </div>
+            <div className="aa-flist">
+              {frontierTable.map((p) => {
+                const on = isSel(p);
+                return (
+                  <button
+                    key={p.row.rank}
+                    type="button"
+                    className={`aa-frow${on ? " is-on" : ""}`}
+                    disabled={!p.catalogId}
+                    onMouseEnter={() => setHoverRank(p.row.rank)}
+                    onMouseLeave={() => setHoverRank(null)}
+                    onClick={() => p.catalogId && pick(p.catalogId)}
+                  >
+                    <span className="rk n">#{p.row.rank}</span>
+                    <span className="nm">
+                      <b>{p.row.name}</b>
+                      {p.catalogId ? <small className="code">{p.catalogId}</small> : null}
+                    </span>
+                    <span className="val n">
+                      <b>{p.yVal.toFixed(1)}</b>
+                      <small>{axis === "cost" ? `$${p.xVal.toFixed(2)} / 題` : `${p.xVal.toFixed(1)} 分 / 題`}</small>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </section>
   );
 }

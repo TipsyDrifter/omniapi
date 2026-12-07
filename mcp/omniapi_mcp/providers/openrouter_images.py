@@ -281,3 +281,181 @@ class OpenRouterImageProvider(LLMProvider):
         est = estimate(e.pricing if e else None, resolution=kwargs.get("image_size"), quality=kwargs.get("quality"),
                        aspect_ratio=kwargs.get("aspect_ratio"), n=image_count, refs=int(kwargs.get("refs") or 0))
         return {"provider": self.name, "model": model, "estimated_cost_usd": est.get("usd"), "currency": "USD", "basis": est}
+
+
+# Minimal 1x1 warm washi-toned PNG for offline sandbox Pass image testing
+_SANDBOX_PNG_B64 = (
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+)
+
+
+class OmniPassImageProvider(OpenRouterImageProvider):
+    """Image generation via OmniAPI Pass relay (OpenRouter-compatible ``/images``)."""
+
+    def __init__(self, config: ProviderConfig, settings: Any = None, catalog: Any = None):
+        super().__init__(config, catalog=catalog)
+        self.name = "omni_pass"
+        self._settings = settings
+
+    def supports_model(self, model: str) -> bool:
+        from ..config.pass_channel import DEFAULT_PASS_MODELS, is_pass_usable, pass_state_for
+
+        if not is_pass_usable(self._settings, "image"):
+            return False
+        state = pass_state_for(self._settings) or {}
+        allowed = state.get("allowed_models") or []
+        if allowed:
+            return model in allowed
+        defaults = state.get("default_models") or DEFAULT_PASS_MODELS
+        if model == (defaults.get("image") or DEFAULT_PASS_MODELS["image"]):
+            return True
+        if super().supports_model(model):
+            return True
+        return "/" in model
+
+    def get_supported_models(self) -> set[str]:
+        from ..config.pass_channel import DEFAULT_PASS_MODELS, is_pass_usable, pass_state_for
+
+        if not is_pass_usable(self._settings, "image"):
+            return set()
+        state = pass_state_for(self._settings) or {}
+        defaults = state.get("default_models") or DEFAULT_PASS_MODELS
+        out = set(super().get_supported_models())
+        default_img = defaults.get("image") or DEFAULT_PASS_MODELS["image"]
+        if default_img:
+            out.add(default_img)
+        allowed = state.get("allowed_models") or []
+        if allowed:
+            out = {m for m in out if m in allowed} | {m for m in allowed if "/" in m}
+        return out
+
+    def _params(self, model: str) -> dict[str, Any]:
+        e = self._entry(model)
+        if e and e.implemented:
+            return e.image_params or {}
+        if self.supports_model(model):
+            return {
+                "aspect_ratios": ["1:1", "16:9", "9:16", "4:3", "3:4"],
+                "output_formats": ["png", "jpeg", "webp"],
+                "max_n": 1,
+            }
+        return super()._params(model)
+
+    async def _post(self, model: str, body: dict[str, Any]) -> ImageResponse:
+        from ..config.pass_channel import (
+            PassExhaustedError,
+            PassModalityBlockedError,
+            mark_exhausted,
+            publish_pass_event,
+            record_sandbox_spend,
+            sync_quota_from_headers,
+        )
+        from ..devmode import offline
+
+        if offline():
+            cost = 0.0400 * max(1, int(body.get("n") or 1))
+            record_sandbox_spend(self.config.api_key, self._base, cost)
+            if self._settings is not None:
+                publish_pass_event(self._settings, "pass.updated")
+            raw = base64.b64decode(_SANDBOX_PNG_B64)
+            return ImageResponse(
+                image_data=raw,
+                images=[raw] * max(1, int(body.get("n") or 1)) if int(body.get("n") or 1) > 1 else None,
+                metadata={
+                    "model": model,
+                    "provider": self.name,
+                    "via_pass": True,
+                    "simulated": True,
+                    "vendor": model.split("/", 1)[0] if "/" in model else "omni_pass",
+                    "file_format": "png",
+                    "media_type": "image/png",
+                    "usage": {"cost": cost},
+                    "cost_usd": cost,
+                    "request": {k: v for k, v in body.items() if k not in ("prompt", "input_references")},
+                    "references": len(body.get("input_references") or []),
+                },
+            )
+
+        headers = {
+            "Authorization": f"Bearer {self.config.api_key}",
+            "Content-Type": "application/json",
+            "X-Title": "OmniAPI",
+        }
+        try:
+            resp = await self._client.post(self._base + "/images", json=body, headers=headers)
+        except httpx.TimeoutException as e:
+            raise ProviderError(
+                f"OmniAPI Pass timed out generating with {model}: {e}",
+                provider_name=self.name,
+                error_code="TIMEOUT",
+                error_kind="timeout",
+            ) from e
+        except httpx.HTTPError as e:
+            raise ProviderError(
+                f"could not connect to OmniAPI Pass: {type(e).__name__}: {e}",
+                provider_name=self.name,
+                error_code="CONNECTION",
+                error_kind="unavailable",
+            ) from e
+
+        updated = sync_quota_from_headers(self.config.api_key, self._base, resp.headers)
+        if resp.status_code == 402:
+            mark_exhausted(self.config.api_key, self._base)
+            if self._settings is not None:
+                publish_pass_event(self._settings, "pass.updated")
+            raise PassExhaustedError("這組試玩邀請碼的體驗額度已用完")
+        if updated is not None and self._settings is not None:
+            publish_pass_event(self._settings, "pass.updated")
+        if resp.status_code == 403:
+            try:
+                err = (resp.json() or {}).get("error") or {}
+                code = str(err.get("code") or "").lower() if isinstance(err, dict) else ""
+                if "modality" in code or "model_not_allowed" in code:
+                    raise PassModalityBlockedError("image", str(err.get("message") or ""))
+            except PassModalityBlockedError:
+                raise
+            except ValueError:
+                pass
+        if resp.status_code >= 400:
+            raise self._error(model, body, resp)
+
+        try:
+            j = resp.json()
+        except ValueError as e:
+            raise ProviderError(
+                f"OmniAPI Pass answered {resp.status_code} with something that is not JSON",
+                provider_name=self.name,
+                error_code="BAD_RESPONSE",
+                error_kind="other",
+            ) from e
+        images: list[bytes] = []
+        formats: list[str] = []
+        for item in j.get("data") or []:
+            b64 = (item or {}).get("b64_json")
+            if not b64:
+                continue
+            raw = base64.b64decode(b64)
+            images.append(raw)
+            formats.append(_FORMAT_OF_MEDIA.get(str(item.get("media_type") or "").lower()) or _magic_format(raw))
+        if not images:
+            raise ProviderError(
+                f"OmniAPI Pass returned no image for {model}",
+                provider_name=self.name,
+                error_code="NO_IMAGE",
+                error_kind="other",
+            )
+        usage = j.get("usage") if isinstance(j.get("usage"), dict) else {}
+        cost = usage.get("cost")
+        meta = {
+            "model": model,
+            "provider": self.name,
+            "via_pass": True,
+            "vendor": model.split("/", 1)[0] if "/" in model else "omni_pass",
+            "file_format": formats[0],
+            "media_type": (j.get("data") or [{}])[0].get("media_type"),
+            "usage": usage,
+            "cost_usd": float(cost) if isinstance(cost, (int, float)) else None,
+            "request": {k: v for k, v in body.items() if k not in ("prompt", "input_references")},
+            "references": len(body.get("input_references") or []),
+        }
+        return ImageResponse(image_data=images[0], images=images if len(images) > 1 else None, metadata=meta)

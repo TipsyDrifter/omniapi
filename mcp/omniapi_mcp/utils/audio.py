@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import shutil
 from typing import Optional
 
@@ -16,7 +17,13 @@ logger = logging.getLogger(__name__)
 
 
 def ffmpeg_path() -> Optional[str]:
-    return shutil.which("ffmpeg")
+    hit = shutil.which("ffmpeg")
+    if hit:
+        return hit
+    from ..catalog.paths import data_home
+
+    exe = data_home() / "bin" / ("ffmpeg.exe" if os.name == "nt" else "ffmpeg")
+    return str(exe) if exe.is_file() else None
 
 
 async def pcm_to_mp3(pcm: bytes, *, sample_rate: int, channels: int = 1, bitrate: str = "128k", timeout: float = 60.0) -> Optional[bytes]:

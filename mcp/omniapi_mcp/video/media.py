@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import shutil
 import struct
 import subprocess
@@ -179,12 +180,22 @@ def read_mp4(path: str | Path) -> Optional[dict[str, Any]]:
 
 
 # ------------------------------------------------------------------ ffmpeg (optional)
+def _bin_tool(name: str) -> Optional[str]:
+    hit = shutil.which(name)
+    if hit:
+        return hit
+    from ..catalog.paths import data_home
+
+    exe = data_home() / "bin" / (f"{name}.exe" if os.name == "nt" else name)
+    return str(exe) if exe.is_file() else None
+
+
 def ffmpeg_path() -> Optional[str]:
-    return shutil.which("ffmpeg")
+    return _bin_tool("ffmpeg")
 
 
 def ffprobe_path() -> Optional[str]:
-    return shutil.which("ffprobe")
+    return _bin_tool("ffprobe")
 
 
 def _run(args: list[str], timeout: float) -> subprocess.CompletedProcess:

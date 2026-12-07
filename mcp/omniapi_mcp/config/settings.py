@@ -100,6 +100,69 @@ class DeepSeekSettings(BaseModel):
         return v.rstrip("/")
 
 
+class _OpenAICompatibleTextSettings(BaseModel):
+    """Shared shape for OpenAI-compatible direct text provider slots."""
+
+    api_key: str = Field("", description="Provider API key (leave empty until you have one)")
+    base_url: str = Field(..., description="Provider OpenAI-compatible API base URL")
+    timeout: float = Field(300.0, description="Request timeout in seconds")
+    max_retries: int = Field(3, description="Maximum number of retries")
+    enabled: bool = Field(False, description="Enable provider")
+    default_model: str = Field(..., description="Default model for this provider")
+
+    @field_validator("base_url")
+    @classmethod
+    def validate_base_url(cls, v):
+        if not v.startswith(("http://", "https://")):
+            raise ValueError("Base URL must start with http:// or https://")
+        return v.rstrip("/")
+
+
+class XAISettings(_OpenAICompatibleTextSettings):
+    """xAI (Grok) API configuration."""
+
+    base_url: str = Field("https://api.x.ai/v1", description="xAI API base URL")
+    default_model: str = Field("grok-4.7", description="Default xAI model")
+
+
+class MiniMaxSettings(_OpenAICompatibleTextSettings):
+    """MiniMax API configuration."""
+
+    base_url: str = Field("https://api.minimax.io/v1", description="MiniMax API base URL")
+    default_model: str = Field("MiniMax-M4", description="Default MiniMax model")
+
+
+class MoonshotSettings(_OpenAICompatibleTextSettings):
+    """Moonshot AI (Kimi) API configuration."""
+
+    base_url: str = Field("https://api.moonshot.ai/v1", description="Moonshot AI API base URL")
+    default_model: str = Field("kimi-k3.1-pro", description="Default Moonshot model")
+
+
+class ZaiSettings(_OpenAICompatibleTextSettings):
+    """Z.ai (GLM) API configuration."""
+
+    base_url: str = Field("https://api.z.ai/api/paas/v4", description="Z.ai API base URL")
+    default_model: str = Field("glm-5.4", description="Default Z.ai model")
+
+
+class QwenSettings(_OpenAICompatibleTextSettings):
+    """Alibaba Cloud Model Studio (Qwen) API configuration."""
+
+    base_url: str = Field(
+        "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+        description="Qwen DashScope international API base URL",
+    )
+    default_model: str = Field("qwen4-max", description="Default Qwen model")
+
+
+class MistralSettings(_OpenAICompatibleTextSettings):
+    """Mistral AI API configuration."""
+
+    base_url: str = Field("https://api.mistral.ai/v1", description="Mistral AI API base URL")
+    default_model: str = Field("mistral-large-4-0", description="Default Mistral model")
+
+
 class ElevenLabsSettings(BaseModel):
     """ElevenLabs API configuration (text-to-speech).
 
@@ -249,6 +312,12 @@ class ProvidersSettings(BaseModel):
     openai: OpenAISettings | None = None
     gemini: GeminiSettings | None = None
     deepseek: DeepSeekSettings | None = None
+    xai: XAISettings | None = None
+    minimax: MiniMaxSettings | None = None
+    moonshot: MoonshotSettings | None = None
+    zai: ZaiSettings | None = None
+    qwen: QwenSettings | None = None
+    mistral: MistralSettings | None = None
     anthropic: AnthropicSettings | None = None
     openrouter: OpenRouterSettings | None = None
     elevenlabs: ElevenLabsSettings | None = None
@@ -269,6 +338,12 @@ class ProvidersSettings(BaseModel):
             "openai",
             "gemini",
             "deepseek",
+            "xai",
+            "minimax",
+            "moonshot",
+            "zai",
+            "qwen",
+            "mistral",
             "anthropic",
             "openrouter",
             "elevenlabs",
@@ -519,6 +594,43 @@ class MusicSettings(BaseModel):
     )
 
 
+DEFAULT_PASS_BASE_URL = "https://pass.omniapi.example/v1"
+
+
+class PassSettings(BaseModel):
+    """Official trial invite code / cloud quota channel (OmniAPI Pass).
+
+    Points at the lightweight Cloudflare Worker relay (or a self-hosted
+    compatible endpoint). Real upstream provider API keys never touch the
+    client; the client only stores the invite code and endpoint URL.
+    """
+
+    code: str = Field("", description="OmniAPI Pass invite / quota code")
+    base_url: str = Field(
+        DEFAULT_PASS_BASE_URL,
+        description="OmniAPI Pass relay base URL (OpenAI/OpenRouter-compatible + /status)",
+    )
+    enabled: bool = Field(True, description="Enable OmniAPI Pass priority routing when a code is set")
+    timeout: float = Field(300.0, gt=0, description="Request timeout in seconds")
+    max_retries: int = Field(2, ge=0, description="Maximum number of retries")
+
+    def __str__(self):
+        masked = f"***{self.code[-4:]}" if len(self.code) >= 8 else ("***" if self.code else "")
+        return (
+            f"code='{masked}' base_url='{self.base_url}' "
+            f"timeout={self.timeout} max_retries={self.max_retries} enabled={self.enabled}"
+        )
+
+    @field_validator("base_url")
+    @classmethod
+    def validate_base_url(cls, v):
+        if not v:
+            return DEFAULT_PASS_BASE_URL
+        if not v.startswith(("http://", "https://")):
+            raise ValueError("Pass base URL must start with http:// or https://")
+        return v.rstrip("/")
+
+
 class ServerSettings(BaseModel):
     """Server configuration."""
 
@@ -564,6 +676,8 @@ class Settings(BaseSettings):
     video: VideoSettings = Field(default_factory=VideoSettings)
     # whether a Suno job keeps both of its songs
     music: MusicSettings = Field(default_factory=MusicSettings)
+    # 1.5-M4: OmniAPI Pass (trial invite code / cloud quota channel)
+    omni_pass: PassSettings = Field(default_factory=PassSettings)
     tiers: dict[str, str] = Field(
         default_factory=dict, description="Tier alias overrides on top of catalog.json (cheap/standard/strong)"
     )

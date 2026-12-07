@@ -151,7 +151,7 @@ export function MusicForm({ opts, optsError, busy, error, onSend }: FormProps) {
             ) : null}
           </div>
         </Field>
-        <p className="dp-note mk-flush">音樂要等 1～3 分鐘。送出後可以離開這頁，回來時出件口還留著它；頂欄「生成」旁會標進行中的件數。</p>
+        <p className="dp-note mk-flush">譜曲約需 1～3 分鐘。送出後可先離開這頁，頂欄「生成」旁會標示進行中件數，完成後自動收進作品。</p>
       </aside>
     </>
   );

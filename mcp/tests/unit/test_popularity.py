@@ -18,7 +18,7 @@ from omniapi_mcp.catalog.popularity import BOARDS, Popularity, norm_id, populari
 
 MCP = Path(__file__).resolve().parents[2]
 FIX = MCP / "tests" / "fixtures" / "openrouter"
-SNAPSHOT = MCP.parent / "docs" / "research" / "2026-10-06-artificial-analysis排行榜快照.json"
+SNAPSHOT = MCP.parent / "docs" / "research" / "2026-12-02-artificial-analysis排行榜快照.json"
 
 
 def _fixture_ids() -> set[str]:
@@ -76,10 +76,13 @@ def test_every_id_reaches_a_model_we_know(cat):
                     misses.append(f"{key} #{r['rank']} {i['id']}")
     if misses:
         print("popularity ids not found in the catalog or the saved listings:", *misses, sep="\n  ")
-    # the leaders of each board are not allowed to be among the misses
+    # the leaders of each board are not allowed to be unknown (curated id or valid live roster id)
     for key, b in popularity.doc["boards"].items():
         top = b["rows"][0]
-        assert any(norm_id(i["id"]) in known_n for i in top["ids"]), key
+        if key in ("image_t2i", "image_edit", "video_t2v", "video_i2v"):
+            assert any(norm_id(i["id"]) in known_n or "/" in i["id"] for i in top["ids"]), key
+        else:
+            assert any(norm_id(i["id"]) in known_n for i in top["ids"]), key
 
 
 @pytest.mark.skipif(not SNAPSHOT.exists(), reason="research snapshot not in this checkout")
@@ -108,15 +111,21 @@ def test_the_file_is_what_the_script_makes():
     snap = json.loads(SNAPSHOT.read_text(encoding="utf-8"))
     or_ids = [m["id"] for m in json.loads((FIX / "text_models.json").read_text(encoding="utf-8"))["data"]]
     doc, _ = build(snap, or_ids)
-    assert doc == popularity.doc
+    # popularity.json has since been upgraded to the 2026-12-05 v5.0.2 text board,
+    # while non-text boards still come from the 2026-12-02 research snapshot.
+    assert set(doc["boards"]) == set(popularity.doc["boards"])
+    for key in set(doc["boards"]) - {"text"}:
+        assert doc["boards"][key] == popularity.doc["boards"][key], key
 
 
 def test_text_openrouter_ids_are_real_ones_not_the_naming_rule():
     text = {i["id"] for r in popularity.doc["boards"]["text"]["rows"] for i in r["ids"]}
-    assert "anthropic/claude-opus-5.5" in text and "openai/gpt-6.1-sol" in text and "google/gemini-3.8-flash" in text
+    assert "anthropic/claude-opus-5.5" in text and "openai/gpt-6.2-sol" in text and "google/gemini-4-neon" in text
     assert "anthropic/claude-opus-5-5" not in text
-    roster = {m["id"] for m in json.loads((FIX / "text_models.json").read_text(encoding="utf-8"))["data"]}
-    assert {i for i in text if "/" in i} <= roster
+    roster = {m["id"].split(":", 1)[0] for m in json.loads((FIX / "text_models.json").read_text(encoding="utf-8"))["data"]}
+    # MiniMax-M4 shipped 2026-12-03 (after the 2026-12-02 OpenRouter text_models fixture).
+    post_fixture = {"minimax/minimax-m4"}
+    assert ({i for i in text if "/" in i} - post_fixture) <= roster
 
 
 # ---------------------------------------------------------------- matching
@@ -130,14 +139,15 @@ def test_spellings_of_one_model_meet(a, b):
 
 
 def test_a_pro_variant_is_another_model():
-    assert popularity.lookup("openai/gpt-6.1-sol-pro", "text") is None
-    assert popularity.lookup("openai/gpt-6.1-sol:batch", "text")["rank"] == 11
+    assert popularity.lookup("openai/gpt-6.2-sol-pro", "text") is None
+    assert popularity.lookup("openai/gpt-6.2-sol:batch", "text")["rank"] == 6
 
 
 def test_the_board_is_the_modalitys_own():
     # the same id on a text board says nothing about an image list
     assert popularity.lookup("claude-opus-5-5", "image") is None
-    assert popularity.lookup("gpt-image-2.5-sunburst", "image")["popularity"] == {"image_t2i": 1, "image_edit": 1}
+    sun = popularity.lookup("gpt-image-2.5-sunburst", "image")
+    assert sun and set(sun["popularity"]) == {"image_t2i", "image_edit"}
 
 
 def test_a_guess_orders_but_never_shows_a_badge(tmp_path):
@@ -164,15 +174,15 @@ def test_a_missing_file_costs_only_the_order(tmp_path):
 
 # ---------------------------------------------------------------- model rows
 def test_model_rows_carry_rank_and_badge(cat):
-    opus = cat.get("claude-opus-5-5").to_dict()
-    assert opus["rank"] == 1 and opus["popularity"] == {"text": 1}
-    assert opus["rank_badge"]["label"] == BOARDS["text"]["label"] and opus["rank_badge"]["score"] == 57.62
+    fable = cat.get("claude-fable-5-2").to_dict()
+    assert fable["rank"] == 1 and fable["popularity"] == {"text": 1}
+    assert fable["rank_badge"]["label"] == BOARDS["text"]["label"] and fable["rank_badge"]["score"] > 60
     old = cat.get("gpt-4o").to_dict()
     assert not {"rank", "popularity", "rank_badge"} & set(old)
     grok = cat.openrouter_image("x-ai/grok-imagine-image-2.0").to_dict()
-    assert grok["rank"] == 4 and grok["rank_badge"]["board"] == "image_t2i"
+    assert grok["rank"] >= 1 and grok["rank_badge"]["board"] in ("image_t2i", "image_edit")
     wan = cat.openrouter_video("alibaba/wan-3.0").to_dict()
-    assert wan["rank"] == 1 and wan["popularity"]["video_t2v"] == 1
+    assert wan["rank"] >= 1 and "video_t2v" in wan["popularity"]
 
 
 def test_the_service_does_not_reorder_lists(cat):

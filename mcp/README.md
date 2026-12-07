@@ -2,11 +2,9 @@
 
 > **This file is the MCP tool reference.** OmniAPI is more than the MCP server: a local daemon with a web GUI (live board of agent runs, dispatch, chat, generation, works wall, cost ledgers, model catalog, settings) and the `omni` CLI, installable as a Windows desktop app or from a zip. For what it is, how to install it and how to use the GUI, start with the [root README](../README.md) and the [user guide](../USER_GUIDE.md).
 
-**One MCP server for image, audio transcription, text/chat, speech, music, video and agent dispatch — across OpenAI, Anthropic, Gemini, DeepSeek, OpenRouter, ElevenLabs, and Suno.**
+**One local MCP server for image, speech, music, transcription, short video, text/chat, and headless agent dispatch — across OpenAI, Anthropic, Google Gemini, DeepSeek, OpenRouter, ElevenLabs, and Suno.**
 
-Traditional AI chatbot interfaces are limited to text-only interactions, regardless of how powerful their underlying language models are. OmniAPI MCP Server bridges this gap by giving **any LLM-powered chatbot client** one unified interface for image generation & editing, audio transcription, text/chat completion, speech synthesis, music generation and short video generation — through the standardized Model Context Protocol (MCP).
-
-Whether you're using Claude Desktop, a custom ChatGPT interface, Llama-based applications, or any other LLM client that supports MCP, this server democratizes access to **multiple AI models across six modalities** — OpenAI's gpt-image family, Google's Nano Banana and OpenRouter's image models (FLUX, Seedream, Grok Imagine, Qwen…) for pictures, GPT-6 / Claude / Gemini / DeepSeek for text, OpenRouter's video models for short clips, and more — transforming text-only conversations into rich, multimodal experiences.
+Connect Antigravity, Claude Code, Cursor, Windsurf, Codex CLI, Gemini CLI, VS Code, or Claude Desktop to `http://127.0.0.1:7788/mcp` (or auto-wire them in one click from `/settings` or `uv run omni mcp-config --apply --client all`). Every call shares the same local SQLite store, Works wall (`/works`), and cost ledgers (`/costs`) as the desktop/web GUI and `omni` CLI.
 
 > **📦 Package Manager**: This project uses [UV](https://docs.astral.sh/uv/) for fast, reliable Python package management. UV provides better dependency resolution, faster installs, and proper environment isolation compared to traditional pip/venv workflows.
 
@@ -48,7 +46,7 @@ List every model OmniAPI can call, **across all modalities**, with provider, onl
 - `include_snapshots` (default `false`): also list dated snapshot ids (e.g. `gpt-5.5-2026-04-23`); hidden by default but still callable
 - `refresh` (default `false`): force a fresh discovery round instead of the 24h cache
 
-A model that is on an Artificial Analysis leaderboard of its modality also carries `rank` (its best rank there; lower is more popular), `popularity` (`{board: rank}`) and `rank_badge` (the board, label, rank and score the GUI shows as "AA #n"; left out when the id mapping is only a guess). The ranks are a hand-taken snapshot shipped with the release (2026-10-06), not fetched live; a model on no board has none of the three.
+A model that is on an Artificial Analysis leaderboard of its modality also carries `rank` (its best rank there; lower is more popular), `popularity` (`{board: rank}`) and `rank_badge` (the board, label, rank and score the GUI shows as "AA #n"; left out when the id mapping is only a guess). Leaderboard snapshots and catalog metadata refresh automatically from the remote catalog when online; a model on no board has none of the three.
 
 **Returns** `models` (by modality), `counts`, `tiers` (the current tier mapping, including any override from the settings page), `configured_providers`, `default_text_model`, `discovery`, and per provider `providers.<name>` with `label`, `harness`, `modalities`, `get_key` (where to get a key) and `suggested_tiers` (that provider's cheap / standard / strong suggestion; none for OpenRouter).
 

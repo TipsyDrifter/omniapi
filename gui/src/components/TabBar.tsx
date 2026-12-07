@@ -7,11 +7,10 @@ import { useWorks } from "@/store/works";
 import { selectNoKey, useSettings } from "@/store/settings";
 import { StatusBits } from "./Footer";
 import Sheet from "./Sheet";
-import { ThemeSwitch } from "./TopBar";
 
-/* 手機（S 段）的底部分頁列（1.3-M3，D48 第 1 題 A）：看板・費用・聊天｜生成・作品｜更多。
+/* 手機（S 段）的底部分頁列：看板・聊天・生成｜作品・費用｜更多。
    組間 1px 墨 25 直線（同頂欄的分組）；件數章放在拉丁小字的位置（生成＝滾筒＋件數、作品＝「新 N」），不疊在中文上。
-   「更多」升起一張單子：模型、設定（1.3-M4 接通）、主題切換、狀態列原本的內容。
+   「更多」升起一張單子：模型、設定、狀態列原本的內容（外觀設定統一在設定頁內操作）。
    在模型頁、設定頁時「更多」格標選中，小字換成「模型」「設定」；還沒有任何 key 時小字換成虛線的「缺 key」章。
    其他段整條藏起來（styles/rwd.css）。 */
 export default function TabBar() {
@@ -35,16 +34,11 @@ export default function TabBar() {
           <b>看板</b>
           <small>BOARD</small>
         </NavLink>
-        <NavLink to="/costs">
-          <b>費用</b>
-          <small>LEDGER</small>
-        </NavLink>
         <NavLink to="/chat">
           <b>聊天</b>
           <small>CHAT</small>
         </NavLink>
-        <i className="tab-sep" aria-hidden="true" />
-        <NavLink to="/make" aria-label={running ? `生成（${running} 件生成中）` : undefined}>
+        <NavLink to="/make" aria-label={running ? `生成（${running} 件正在生成）` : undefined}>
           <b>生成</b>
           {running ? (
             <em className="navct">
@@ -55,9 +49,14 @@ export default function TabBar() {
             <small>MAKE</small>
           )}
         </NavLink>
-        <NavLink to="/works" aria-label={unseen ? `作品（新做好 ${unseen} 件）` : undefined}>
+        <i className="tab-sep" aria-hidden="true" />
+        <NavLink to="/works" aria-label={unseen ? `作品（新完成 ${unseen} 件）` : undefined}>
           <b>作品</b>
           {unseen ? <em className="navct new">新 {unseen}</em> : <small>WORKS</small>}
+        </NavLink>
+        <NavLink to="/costs">
+          <b>費用</b>
+          <small>LEDGER</small>
         </NavLink>
         <i className="tab-sep" aria-hidden="true" />
         <button type="button" aria-expanded={more} aria-haspopup="dialog" aria-current={moreCur ? "page" : undefined} onClick={() => setMore(true)}>
@@ -76,13 +75,6 @@ export default function TabBar() {
           <small>SETTINGS</small>
           <span className="r">{noKey ? <em className="navct need">缺 key</em> : nOk != null ? `${nOk}／${Object.keys(settings!.providers).length} 家能用` : null}</span>
         </Link>
-        <div className="sheet-it">
-          <b>主題</b>
-          <small>THEME</small>
-          <span className="r">
-            <ThemeSwitch label="" />
-          </span>
-        </div>
         <div className="sheet-status">
           <StatusBits s />
           <span className="n">{headDate()}</span>

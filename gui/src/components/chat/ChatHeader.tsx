@@ -254,18 +254,6 @@ export default function ChatHeader({ conv, pathCount, live, onArchived }: ChatHe
         </span>
         {archived ? <span className="cm-tag">已封存</span> : null}
         <span className="ch-acts">
-          <a className="ch-act" href={api.chatExportUrl(conv.id)} download>
-            匯出 markdown
-          </a>
-          {!archived ? (
-            <button type="button" className="ch-act" onClick={() => void archive()} title="收起來：不在清單裡，不會刪除">
-              封存
-            </button>
-          ) : null}
-          <i className="navsep" aria-hidden="true" />
-          <button type="button" className="ch-act" aria-expanded={del} aria-haspopup="dialog" onClick={openDel}>
-            刪除…
-          </button>
           {kebab}
           {menuEl}
         </span>

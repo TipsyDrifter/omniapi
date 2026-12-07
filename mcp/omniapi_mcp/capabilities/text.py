@@ -203,6 +203,9 @@ class OpenAITextProvider(TextProvider):
 
     PROVIDER_KEY = "openai"
     SUPPORTED_MODELS = {
+        "gpt-6.2-astra",
+        "gpt-6.2-sol",
+        "gpt-6.1-terra",
         "gpt-6-astra",
         "gpt-6-sol",
         "gpt-6-luna",
@@ -563,6 +566,297 @@ class DeepSeekTextProvider(OpenAITextProvider):
         return "https://api.deepseek.com"
 
 
+class XAITextProvider(OpenAITextProvider):
+    """xAI (Grok) via OpenAI-compatible chat completions."""
+
+    PROVIDER_KEY = "xai"
+    SUPPORTED_MODELS = {
+        "grok-4.7",
+        "grok-4.6",
+        "grok-4.5",
+        "grok-4.3",
+        "grok-4.20-0309-reasoning",
+        "grok-4.20-0309-non-reasoning",
+        "grok-build-0.1",
+    }
+    DEFAULT_MODEL = "grok-4.7"
+
+    DROP_SAMPLING_FOR_REASONING = False
+    REMAP_SYSTEM_TO_DEVELOPER = False
+    MAX_OUTPUT_PARAM = "max_completion_tokens"
+    SUPPORTS_VERBOSITY = False
+    SUPPORTS_THINKING = False
+    SUPPORTS_OPENAI_EXTRAS = False
+    NON_REASONING_MARKERS = ("non-reasoning",)
+
+    @classmethod
+    def default_base_url(cls) -> str:
+        return "https://api.x.ai/v1"
+
+    def _build_request(
+        self,
+        model: str,
+        messages: list[dict[str, Any]],
+        params: dict[str, Any],
+    ) -> dict[str, Any]:
+        request = super()._build_request(model, messages, params)
+        if "reasoning_effort" in request:
+            eff = str(request["reasoning_effort"]).strip().lower()
+            if eff == "max":
+                eff = "xhigh"
+            if "grok-4.5" in model.lower() and eff == "xhigh":
+                eff = "high"
+            request["reasoning_effort"] = eff
+        return request
+
+
+class MiniMaxTextProvider(OpenAITextProvider):
+    """MiniMax via OpenAI-compatible chat completions."""
+
+    PROVIDER_KEY = "minimax"
+    SUPPORTED_MODELS = {"MiniMax-M4", "MiniMax-M3.1-Flash", "MiniMax-M3"}
+    DEFAULT_MODEL = "MiniMax-M4"
+
+    DROP_SAMPLING_FOR_REASONING = False
+    REMAP_SYSTEM_TO_DEVELOPER = False
+    MAX_OUTPUT_PARAM = "max_completion_tokens"
+    SUPPORTS_VERBOSITY = False
+    SUPPORTS_THINKING = False
+    SUPPORTS_OPENAI_EXTRAS = False
+
+    @classmethod
+    def default_base_url(cls) -> str:
+        return "https://api.minimax.io/v1"
+
+    def _build_request(
+        self,
+        model: str,
+        messages: list[dict[str, Any]],
+        params: dict[str, Any],
+    ) -> dict[str, Any]:
+        request = super()._build_request(model, messages, params)
+        if str(request.get("reasoning_effort") or "").strip().lower() == "none":
+            # MiniMax-M4 / M3.1-Flash always think; sending "none" errors.
+            request.pop("reasoning_effort", None)
+        return request
+
+
+class MoonshotTextProvider(OpenAITextProvider):
+    """Moonshot AI (Kimi) via OpenAI-compatible chat completions.
+
+    kimi-k3.1-pro* locks temperature=1.0 and deprecates max_tokens, so sampling
+    parameters are dropped for reasoning models and max_completion_tokens is sent.
+    """
+
+    PROVIDER_KEY = "moonshot"
+    SUPPORTED_MODELS = {
+        "kimi-k3.1-pro",
+        "kimi-k3.1-pro-highspeed",
+        "kimi-k3",
+        "kimi-k2.6",
+        "kimi-k2.7-code",
+        "kimi-k2.7-code-highspeed",
+    }
+    DEFAULT_MODEL = "kimi-k3.1-pro"
+
+    DROP_SAMPLING_FOR_REASONING = True
+    REMAP_SYSTEM_TO_DEVELOPER = False
+    MAX_OUTPUT_PARAM = "max_completion_tokens"
+    SUPPORTS_VERBOSITY = False
+    SUPPORTS_THINKING = False
+    SUPPORTS_OPENAI_EXTRAS = False
+    NON_REASONING_MARKERS = ("kimi-k2.6",)
+
+    @classmethod
+    def default_base_url(cls) -> str:
+        return "https://api.moonshot.ai/v1"
+
+    def _build_request(
+        self,
+        model: str,
+        messages: list[dict[str, Any]],
+        params: dict[str, Any],
+    ) -> dict[str, Any]:
+        request = super()._build_request(model, messages, params)
+        if "reasoning_effort" in request:
+            eff = str(request["reasoning_effort"]).strip().lower()
+            if eff == "none":
+                request.pop("reasoning_effort", None)
+            elif eff in ("medium", "xhigh"):
+                request["reasoning_effort"] = "high"
+            elif eff == "minimal":
+                request["reasoning_effort"] = "low"
+            else:
+                request["reasoning_effort"] = eff
+        return request
+
+
+class ZaiTextProvider(OpenAITextProvider):
+    """Z.ai (GLM) via OpenAI-compatible chat completions."""
+
+    PROVIDER_KEY = "zai"
+    SUPPORTED_MODELS = {
+        "glm-5.4",
+        "glm-5.3",
+        "glm-5.3-flash",
+        "glm-5.3-flashx",
+        "glm-5.2",
+        "glm-5-turbo",
+        "glm-5",
+        "glm-4.7",
+        "glm-4.7-flash",
+        "glm-4.7-flashx",
+        "glm-4.6v",
+        "glm-4.5v",
+    }
+    DEFAULT_MODEL = "glm-5.4"
+
+    DROP_SAMPLING_FOR_REASONING = False
+    REMAP_SYSTEM_TO_DEVELOPER = False
+    MAX_OUTPUT_PARAM = "max_tokens"
+    SUPPORTS_VERBOSITY = False
+    SUPPORTS_THINKING = True
+    SUPPORTS_OPENAI_EXTRAS = False
+
+    @classmethod
+    def default_base_url(cls) -> str:
+        return "https://api.z.ai/api/paas/v4"
+
+    def _build_request(
+        self,
+        model: str,
+        messages: list[dict[str, Any]],
+        params: dict[str, Any],
+    ) -> dict[str, Any]:
+        request = super()._build_request(model, messages, params)
+        m = model.lower()
+        if m.startswith(("glm-5.3", "glm-5.4")) and not m.startswith("glm-5.3-flash"):
+            extra = request.get("extra_body")
+            if isinstance(extra, dict) and extra.get("thinking") == {"type": "disabled"}:
+                self._logger.warning("%s forces thinking enabled; dropping thinking=disabled", model)
+                extra = dict(extra)
+                extra.pop("thinking", None)
+                if extra:
+                    request["extra_body"] = extra
+                else:
+                    request.pop("extra_body", None)
+        if "reasoning_effort" in request:
+            eff = str(request["reasoning_effort"]).strip().lower()
+            if eff == "none":
+                request.pop("reasoning_effort", None)
+            elif eff in ("medium", "xhigh"):
+                request["reasoning_effort"] = "high"
+            elif eff == "minimal":
+                request["reasoning_effort"] = "low"
+            else:
+                request["reasoning_effort"] = eff
+        return request
+
+
+class QwenTextProvider(OpenAITextProvider):
+    """Alibaba Cloud Model Studio (Qwen) via DashScope OpenAI-compatible API."""
+
+    PROVIDER_KEY = "qwen"
+    SUPPORTED_MODELS = {
+        "qwen4-max",
+        "qwen3.8-max",
+        "qwen3.7-max",
+        "qwen3.7-plus",
+        "qwen3.8-flash",
+        "qwen3.7-flash",
+        "qwen3-vl-plus",
+        "qwen3-coder-flash",
+        "qwen3.5-plus",
+    }
+    DEFAULT_MODEL = "qwen4-max"
+
+    DROP_SAMPLING_FOR_REASONING = False
+    REMAP_SYSTEM_TO_DEVELOPER = False
+    MAX_OUTPUT_PARAM = "max_tokens"
+    SUPPORTS_VERBOSITY = False
+    SUPPORTS_THINKING = False
+    SUPPORTS_OPENAI_EXTRAS = False
+
+    @classmethod
+    def default_base_url(cls) -> str:
+        return "https://dashscope-intl.aliyuncs.com/compatible-mode/v1"
+
+    def _build_request(
+        self,
+        model: str,
+        messages: list[dict[str, Any]],
+        params: dict[str, Any],
+    ) -> dict[str, Any]:
+        request = super()._build_request(model, messages, params)
+        extra = dict(request.get("extra_body") or {})
+        if "reasoning_effort" in request:
+            eff = str(request["reasoning_effort"]).strip().lower()
+            if eff == "none":
+                request.pop("reasoning_effort", None)
+                extra["enable_thinking"] = False
+            else:
+                if eff in ("xhigh", "max"):
+                    eff = "high"
+                elif eff == "minimal":
+                    eff = "low"
+                request["reasoning_effort"] = eff
+                extra.setdefault("enable_thinking", True)
+        elif isinstance(params.get("thinking"), dict):
+            ttype = params["thinking"].get("type")
+            if ttype == "disabled":
+                extra["enable_thinking"] = False
+            elif ttype == "enabled":
+                extra["enable_thinking"] = True
+        if extra:
+            request["extra_body"] = extra
+        return request
+
+
+class MistralTextProvider(OpenAITextProvider):
+    """Mistral AI via OpenAI-compatible chat completions."""
+
+    PROVIDER_KEY = "mistral"
+    SUPPORTED_MODELS = {
+        "mistral-large-4-0",
+        "mistral-small-4-0-26-03",
+        "mistral-medium-3-5",
+        "ministral-14b-2512",
+        "ministral-8b-2512",
+        "ministral-3b-2512",
+        "devstral-2-25-12",
+        "codestral-2508",
+        "mistral-large-2512",
+    }
+    DEFAULT_MODEL = "mistral-large-4-0"
+
+    DROP_SAMPLING_FOR_REASONING = False
+    REMAP_SYSTEM_TO_DEVELOPER = False
+    MAX_OUTPUT_PARAM = "max_tokens"
+    SUPPORTS_VERBOSITY = False
+    SUPPORTS_THINKING = False
+    SUPPORTS_OPENAI_EXTRAS = False
+
+    @classmethod
+    def default_base_url(cls) -> str:
+        return "https://api.mistral.ai/v1"
+
+    def _build_request(
+        self,
+        model: str,
+        messages: list[dict[str, Any]],
+        params: dict[str, Any],
+    ) -> dict[str, Any]:
+        request = super()._build_request(model, messages, params)
+        if "reasoning_effort" in request:
+            eff = str(request["reasoning_effort"]).strip().lower()
+            if eff in ("xhigh", "max"):
+                eff = "high"
+            elif eff == "minimal":
+                eff = "low"
+            request["reasoning_effort"] = eff
+        return request
+
+
 class GeminiTextProvider(OpenAITextProvider):
     """Google Gemini via its OpenAI-compatible endpoint.
 
@@ -662,6 +956,193 @@ class OpenRouterTextProvider(OpenAITextProvider):
                 if request.pop(k, None) is not None:
                     self._logger.warning("Dropping %s for %s (rejected with HTTP 400 on Claude 4.7+)", k, model)
         return request
+
+
+class OmniPassTextProvider(OpenRouterTextProvider):
+    """OmniAPI Pass relay text provider (1.5-M4).
+
+    Speaks the exact OpenRouter-compatible wire format to the Cloudflare Worker
+    relay using the invite code as Bearer token, syncs remaining balance from
+    response headers, and translates HTTP 402 into ``PassExhaustedError`` so
+    ``TextTool`` can seamlessly fall back to personal BYOK keys.
+    """
+
+    PROVIDER_KEY = "omni_pass"
+    SUPPORTED_MODELS = {
+        "deepseek/deepseek-chat",
+        "google/gemini-2.5-flash",
+        "anthropic/claude-sonnet-4.5",
+    }
+    DEFAULT_MODEL = "deepseek/deepseek-chat"
+    ACCEPT_UNKNOWN_MODELS = True
+
+    def __init__(self, config: ProviderConfig, settings: Any = None):
+        import httpx
+
+        TextProvider.__init__(self, config)
+        self._settings = settings
+        self._base_url = (config.base_url or self.default_base_url()).rstrip("/")
+        self._http_client = httpx.AsyncClient(
+            timeout=httpx.Timeout(config.timeout, connect=15.0),
+            event_hooks={"response": [self._on_response]},
+        )
+        self.client = AsyncOpenAI(
+            api_key=config.api_key,
+            base_url=self._base_url,
+            timeout=config.timeout,
+            max_retries=config.max_retries,
+            default_headers=self.DEFAULT_HEADERS or None,
+            http_client=self._http_client,
+        )
+
+    @classmethod
+    def default_base_url(cls) -> str:
+        from ..config.settings import DEFAULT_PASS_BASE_URL
+
+        return DEFAULT_PASS_BASE_URL
+
+    async def _on_response(self, response: Any) -> None:
+        from ..config.pass_channel import mark_exhausted, publish_pass_event, sync_quota_from_headers
+
+        try:
+            updated = sync_quota_from_headers(self.config.api_key, self._base_url, response.headers)
+            if response.status_code == 402:
+                mark_exhausted(self.config.api_key, self._base_url)
+                if self._settings is not None:
+                    publish_pass_event(self._settings, "pass.updated")
+            elif updated is not None and self._settings is not None:
+                publish_pass_event(self._settings, "pass.updated")
+        except Exception:  # pragma: no cover - hook must never crash httpx
+            pass
+
+    @staticmethod
+    def _is_exhausted_error(err: BaseException) -> bool:
+        msg = str(err).lower()
+        return (
+            "402" in msg
+            or "pass_exhausted" in msg
+            or "payment required" in msg
+            or "quota exhausted" in msg
+            or "體驗額度已用完" in msg
+        )
+
+    @staticmethod
+    def _is_modality_error(err: BaseException) -> bool:
+        msg = str(err).lower()
+        return "modality_not_allowed" in msg or "model_not_allowed" in msg
+
+    @staticmethod
+    def _sandbox_reply(model: str, messages: list[dict[str, Any]]) -> str:
+        last_user = ""
+        for m in reversed(messages):
+            if m.get("role") == "user":
+                c = m.get("content")
+                if isinstance(c, str):
+                    last_user = c.strip()
+                elif isinstance(c, list):
+                    last_user = " ".join(str(p.get("text") or "") for p in c if isinstance(p, dict)).strip()
+                break
+        snippet = last_user[:80] + ("…" if len(last_user) > 80 else "") if last_user else "（空白訊息）"
+        return f"【OmniAPI Pass 離線沙盒回應 · {model}】已收到你的訊息：「{snippet}」。"
+
+    async def complete(
+        self, model: str, messages: list[dict[str, Any]], **kwargs: Any
+    ) -> TextResult:
+        from ..config.pass_channel import (
+            PassExhaustedError,
+            PassModalityBlockedError,
+            mark_exhausted,
+            publish_pass_event,
+            record_sandbox_spend,
+        )
+        from ..devmode import offline
+
+        if offline():
+            cost = 0.0020
+            record_sandbox_spend(self.config.api_key, self._base_url, cost)
+            if self._settings is not None:
+                publish_pass_event(self._settings, "pass.updated")
+            reply = self._sandbox_reply(model, messages)
+            return TextResult(
+                text=reply,
+                model=model,
+                finish_reason="stop",
+                usage={"prompt_tokens": 24, "completion_tokens": 36, "total_tokens": 60},
+                cost_usd=cost,
+                metadata={"provider": self.PROVIDER_KEY, "via_pass": True, "simulated": True},
+            )
+        try:
+            res = await super().complete(model, messages, **kwargs)
+            res.metadata = {**(res.metadata or {}), "provider": self.PROVIDER_KEY, "via_pass": True}
+            return res
+        except PassExhaustedError:
+            raise
+        except Exception as e:
+            if self._is_exhausted_error(e):
+                mark_exhausted(self.config.api_key, self._base_url)
+                if self._settings is not None:
+                    publish_pass_event(self._settings, "pass.updated")
+                raise PassExhaustedError("這組試玩邀請碼的體驗額度已用完") from e
+            if self._is_modality_error(e):
+                raise PassModalityBlockedError("text", str(e)) from e
+            raise
+
+    async def stream(
+        self, model: str, messages: list[dict[str, Any]], **kwargs: Any
+    ) -> AsyncIterator[dict[str, Any]]:
+        from ..config.pass_channel import (
+            PassExhaustedError,
+            PassModalityBlockedError,
+            mark_exhausted,
+            publish_pass_event,
+            record_sandbox_spend,
+        )
+        from ..devmode import offline
+
+        if offline():
+            cost = 0.0020
+            record_sandbox_spend(self.config.api_key, self._base_url, cost)
+            if self._settings is not None:
+                publish_pass_event(self._settings, "pass.updated")
+            reply = self._sandbox_reply(model, messages)
+            for i in range(0, len(reply), 12):
+                yield {"type": "text", "delta": reply[i : i + 12]}
+            yield {
+                "type": "done",
+                "result": TextResult(
+                    text=reply,
+                    model=model,
+                    finish_reason="stop",
+                    usage={"prompt_tokens": 24, "completion_tokens": 36, "total_tokens": 60},
+                    cost_usd=cost,
+                    metadata={"provider": self.PROVIDER_KEY, "via_pass": True, "simulated": True},
+                ),
+            }
+            return
+        try:
+            async for piece in super().stream(model, messages, **kwargs):
+                if piece.get("type") == "done" and isinstance(piece.get("result"), TextResult):
+                    r = piece["result"]
+                    r.metadata = {**(r.metadata or {}), "provider": self.PROVIDER_KEY, "via_pass": True}
+                yield piece
+        except PassExhaustedError:
+            raise
+        except Exception as e:
+            if self._is_exhausted_error(e):
+                mark_exhausted(self.config.api_key, self._base_url)
+                if self._settings is not None:
+                    publish_pass_event(self._settings, "pass.updated")
+                raise PassExhaustedError("這組試玩邀請碼的體驗額度已用完") from e
+            if self._is_modality_error(e):
+                raise PassModalityBlockedError("text", str(e)) from e
+            raise
+
+    async def close(self) -> None:
+        await super().close()
+        try:
+            await self._http_client.aclose()
+        except Exception:
+            pass
 
 
 # ============================================================================
@@ -801,6 +1282,8 @@ class AnthropicTextProvider(TextProvider):
 
     PROVIDER_KEY = "anthropic"
     SUPPORTED_MODELS = {
+        "claude-fable-5-2",
+        "claude-mythos-5-2",
         "claude-fable-5-1",
         "claude-fable-5",
         "claude-opus-5-5",
@@ -808,10 +1291,12 @@ class AnthropicTextProvider(TextProvider):
         "claude-opus-4-8",
         "claude-opus-4-7",
         "claude-opus-4-6",
+        "claude-sonnet-5-5",
         "claude-sonnet-5",
+        "claude-haiku-5-5",
         "claude-haiku-4-5-20251001",
     }
-    DEFAULT_MODEL = "claude-sonnet-5"
+    DEFAULT_MODEL = "claude-sonnet-5-5"
     DEFAULT_MAX_TOKENS = 4096
     # max_tokens when adaptive thinking is asked for and the caller set none:
     # thinking counts against max_tokens, and 4096 would cut a high-effort

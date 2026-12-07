@@ -91,9 +91,9 @@ function NotFound() {
   return (
     <section className="wrap" style={{ padding: "40px 0" }}>
       <h1 className="f-kai" style={{ fontSize: "var(--fs-h2)", margin: 0 }}>
-        找不到這一頁
+        沒有這一頁
       </h1>
-      <p style={{ color: "var(--ink-70)" }}>可以去的地方：看板、費用、聊天、生成、作品、模型、設定，或從右上的「＋新對話」派工。</p>
+      <p style={{ color: "var(--ink-70)" }}>可由頂欄前往看板、聊天、生成、作品、費用、模型或設定，或點右上角「＋新委託」開始。</p>
     </section>
   );
 }

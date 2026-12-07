@@ -1,5 +1,6 @@
 import { Fragment, useCallback, useMemo } from "react";
 import type { ModelEntry, ModelsResponse } from "@/api/types";
+import { EFFORT_INFO } from "@/lib/catalog";
 import { harnessClass, harnessName } from "@/lib/format";
 import { ModelFilterBar, RankBadge, TEXT_CAPS, VendorHead, useModelFilter } from "@/components/ModelFilterBar";
 import { Field } from "./Field";
@@ -24,12 +25,24 @@ export function ModelPicker(props: {
   resolved: { id: string | null; entry: ModelEntry | null };
   /** 標出每個模型預設走的 harness（油墨方塊）；聊天情境不受 harness 限制，傳 false 改標 provider。預設 true */
   harnessMarks?: boolean;
+  /** 思考強度（僅派工頁／新聊天頁開啟，不在設定與模型目錄出現） */
+  effort?: string;
+  onEffort?: (v: string) => void;
+  effortOptions?: string[];
 }) {
-  const { data, list, idx, error, sel, onSel, longtail, onLongtail, replay, resolved, harnessMarks = true } = props;
-  // 篩選列（components/ModelFilterBar）：預設熱門序、扁平；廠商是篩選；「顯示全部」＝加上即時抓到還沒整理的與 OpenRouter
+  const { data, list, idx, error, sel, onSel, longtail, onLongtail, replay, resolved, harnessMarks = true, effort = "", onEffort, effortOptions } = props;
+  // 篩選列（components/ModelFilterBar）：預設去重、上榜熱門排前、其餘依品牌分段；「顯示全部」＝加上未整理與跨通道重複項
   const usable = useCallback((m: ModelEntry) => m.online !== false && (data?.providers?.[m.provider]?.configured ?? true) !== false, [data]);
   const providerOrder = useMemo(() => Object.keys(data?.providers ?? {}), [data]);
-  const f = useModelFilter(list, { caps: TEXT_CAPS, usable, all: longtail, onAll: onLongtail, providerLabels: data?.providers, providerOrder });
+  const f = useModelFilter(list, {
+    caps: TEXT_CAPS,
+    usable,
+    all: longtail,
+    onAll: onLongtail,
+    keep: sel.kind === "id" ? sel.id : undefined,
+    providerLabels: data?.providers,
+    providerOrder,
+  });
   const shown = f.shown;
   const rows = shown.slice(0, MAX_ROWS);
   const hidden = f.hiddenByAll;
@@ -110,7 +123,7 @@ export function ModelPicker(props: {
           })}
           {shown.length > MAX_ROWS ? <div className="dp-empty">還有 <span className="n">{shown.length - MAX_ROWS}</span> 筆沒列出，打字或挑廠商縮小範圍</div> : null}
         </div>
-        <div className="dp-note">預設照熱門排：Artificial Analysis 智慧指數榜的名次（AA #n），沒上榜的排後面。價格是每百萬 token 的 USD（輸入 / 輸出）。預設列出整理過的模型（官方已公告關閉日的會標日期）；「顯示全部」再加上剛上線還沒整理的，以及 OpenRouter 的所有模型。</div>
+        <div className="dp-note">預設每個模型只列一次（優先選可用的原廠直連），Artificial Analysis 熱門上榜排最前，其餘依原廠品牌分段；按「顯示全部」可展開所有通道與剛上線未整理的模型。價格為每百萬 token USD（輸入 / 輸出）。</div>
       </fieldset>
 
       {!replay ? (
@@ -124,6 +137,25 @@ export function ModelPicker(props: {
             </>
           ) : null}
           {resolved.entry ? <span className="k">{resolved.entry.provider}</span> : data && sel.kind === "id" ? <span className="k">目錄裡沒有這筆，送出時由後端判斷</span> : null}
+        </div>
+      ) : null}
+      {!replay && onEffort && effortOptions && effortOptions.length > 0 ? (
+        <div className="dp-effort" role="group" aria-label="思考強度">
+          <span className="lbl">思考強度</span>
+          <div className="mk-seg mf-seg">
+            <button type="button" aria-pressed={!effort} onClick={() => onEffort("")} title="交由模型或供應商預設決定">
+              預設
+            </button>
+            {effortOptions.map((lv) => {
+              const info = EFFORT_INFO[lv];
+              return (
+                <button key={lv} type="button" aria-pressed={effort === lv} onClick={() => onEffort(lv)} title={info ? `${lv}：${info.note}` : lv}>
+                  {lv}
+                </button>
+              );
+            })}
+          </div>
+          {effort && EFFORT_INFO[effort] ? <span className="dp-eff-note">{EFFORT_INFO[effort].note}</span> : null}
         </div>
       ) : null}
     </Field>

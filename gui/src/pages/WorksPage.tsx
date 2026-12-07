@@ -191,7 +191,7 @@ export default function WorksPage() {
           </span>
         </h2>
         <span className="zh">作品牆</span>
-        <span className="dp-sub">所有入口的作品都在這：生成頁、聊天、Claude Code（MCP）、歷史回填</span>
+        <span className="dp-sub">所有入口產出的成品都在這：生成頁、對話提議、外部 Agent（MCP）與歷史回填</span>
         <div className="wk-count">
           {WALL_KINDS.map((k) => (
             <div key={k} className={counts[k] ? undefined : "zero"}>
@@ -239,7 +239,7 @@ export default function WorksPage() {
         ) : null}
         {isFiltered(f) ? (
           <button type="button" className="mk-mini wk-clear" onClick={() => setSp(new URLSearchParams())}>
-            清掉篩選
+            清除篩選
           </button>
         ) : null}
       </div>
@@ -279,13 +279,13 @@ export default function WorksPage() {
               沒有符合的作品
               <small>換個關鍵字、模態或日期試試；或把篩選都清掉。</small>
               <button type="button" className="mk-mini strong" onClick={() => setSp(new URLSearchParams())}>
-                清掉篩選
+                清除篩選
               </button>
             </>
           ) : (
             <>
-              牆上還沒有任何作品
-              <small>從「生成」做一張圖、一段語音，或在 Claude Code 叫 OmniAPI 的生成工具，做好就會出現在這裡。</small>
+              還沒有收錄任何作品
+              <small>從「生成」做一張圖、一段配音，或讓外部 Agent（Antigravity、Claude Code、Cursor 等）呼叫生成工具，完成後就會自動收錄在這裡。</small>
             </>
           )}
         </div>
@@ -302,10 +302,10 @@ export default function WorksPage() {
           </button>
         ) : items.length ? (
           <span>
-            到底了：這面牆共 <span className="n">{items.length}</span> 件
+            已顯示全部 · 共 <span className="n">{items.length}</span> 件
             {!f.hidden && isFiltered(f) ? (
               <>
-                （整面牆 <span className="n">{total}</span> 件）
+                （全數 <span className="n">{total}</span> 件）
               </>
             ) : null}
           </span>

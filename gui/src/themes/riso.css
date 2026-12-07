@@ -1,0 +1,126 @@
+/* =====================================================================
+   風格一：孔版印務（riso）— 預設設計語言
+   · 淺色「孔版疊印」（data-theme="d3"）：灰紙＋藏青墨四階＋螢光粉／孔雀藍／亮黃三色油墨 multiply 套印
+   · 深色「暗室孔版」（data-theme="riso-dark"）：暗房黑卡紙＋銀白墨＋青洋紅雙色螢光 screen 發光套印
+   ===================================================================== */
+
+:root,
+[data-style="riso"] {
+  /* 字型角色：窄體無襯線標題＋霞鶩文楷正文＋IBM Plex Mono 數字代號 */
+  --font-display: "Bricolage Grotesque", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+  --font-kai: "LXGW WenKai TC", "Noto Serif TC", "PingFang TC", "Microsoft JhengHei", serif;
+  --font-label: "Bricolage Grotesque", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+  --font-sans: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+  --font-mono: "IBM Plex Mono", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", monospace;
+  --display-wdth: 80;
+  --num-wdth: 78;
+
+  /* 字級階層 */
+  --fs-hero: 68px;
+  --fs-num-l: 56px;
+  --fs-sec: 52px;
+  --fs-title: 50px;
+  --fs-logo: 40px;
+  --fs-num-m: 38px;
+  --fs-h2: 30px;
+  --fs-h3: 25px;
+  --fs-h4: 22px;
+  --fs-lead: 19px;
+  --fs-l: 16px;
+  --fs-base: 14px;
+  --fs-s: 13px;
+  --fs-xs: 12px;
+  --fs-m11: 11px;
+  --fs-m10: 10px;
+  --lh-num: 0.95;
+  --lh-title: 1.15;
+  --lh-body: 1.55;
+
+  /* 動效（滾筒分格印出感） */
+  --t-print: 320ms steps(3, end);
+  --t-stamp: 240ms steps(3, end);
+  --t-pick: 160ms steps(2, end);
+  --t-bar: 180ms steps(2, end);
+  --drum-anim: spin 1.6s steps(24) infinite;
+
+  /* 版面 */
+  --m: 40px;
+  --g: 24px;
+  --radius: 0;
+  --grain: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='240' height='240'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .122  0 0 0 0 .137  0 0 0 0 .188  0 0 0 .55 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+}
+
+/* ---------------- 1A. 淺色：孔版疊印 ---------------- */
+:root,
+[data-style="riso"][data-scheme="light"],
+[data-theme="d3"] {
+  color-scheme: light;
+  --paper: #e9ecee;
+  --paper-deep: #dfe3e6;
+  --ink: #1f2330;
+  --ink-70: rgba(31, 35, 48, 0.7);
+  --ink-45: rgba(31, 35, 48, 0.45);
+  --ink-25: rgba(31, 35, 48, 0.25);
+  --ink-12: rgba(31, 35, 48, 0.12);
+
+  --riso-pink: #ff48b0;
+  --riso-blue: #0078bf;
+  --riso-yellow: #ffe800;
+  --riso-pink-ovp: #ff48b0;
+  --riso-blue-ovp: #0078bf;
+  --ovp-pink-blue: #002284;
+  --ovp-dx: 0.05em;
+  --ovp-dy: -0.035em;
+  --ovp-blend: multiply;
+
+  --h-claude-ink: var(--riso-pink);
+  --h-claude-on: var(--ink);
+  --h-codex-ink: var(--riso-blue);
+  --h-codex-on: var(--paper);
+  --h-gemini-ink: var(--riso-yellow);
+  --h-gemini-on: var(--ink);
+
+  --halftone: radial-gradient(rgba(31, 35, 48, 0.14) 1.1px, transparent 1.35px) 0 0/5px 5px;
+  --err-stripe: repeating-linear-gradient(135deg, var(--ink-25) 0 1.5px, transparent 1.5px 6px);
+  --err-stripe-solid: repeating-linear-gradient(135deg, var(--ink) 0 1.5px, transparent 1.5px 4px);
+  --ledger-shadow: radial-gradient(var(--ink-70) 1px, transparent 1.3px) 0 0/4px 4px;
+  --page-wash: none;
+  --grain-opacity: 0.28;
+}
+
+/* ---------------- 1B. 深色：暗室孔版 ---------------- */
+[data-style="riso"][data-scheme="dark"],
+[data-theme="riso-dark"] {
+  color-scheme: dark;
+  --paper: #131419;
+  --paper-deep: #1c1e26;
+  --ink: #eceef4;
+  --ink-70: #a0a7b8;
+  --ink-45: rgba(236, 238, 244, 0.44);
+  --ink-25: rgba(236, 238, 244, 0.22);
+  --ink-12: rgba(236, 238, 244, 0.12);
+
+  --riso-pink: #f062a6;
+  --riso-blue: #3aa6e8;
+  --riso-yellow: #e8d138;
+  --riso-pink-ovp: #ff5ca8;
+  --riso-blue-ovp: #38bdf8;
+  --ovp-pink-blue: #ffffff;
+  --ovp-dx: 0.045em;
+  --ovp-dy: -0.03em;
+  --ovp-blend: screen;
+
+  --h-claude-ink: var(--riso-pink);
+  --h-claude-on: #131419;
+  --h-codex-ink: var(--riso-blue);
+  --h-codex-on: #131419;
+  --h-gemini-ink: var(--riso-yellow);
+  --h-gemini-on: #131419;
+
+  --halftone: radial-gradient(rgba(19, 20, 25, 0.22) 1.1px, transparent 1.35px) 0 0/5px 5px;
+  --err-stripe: repeating-linear-gradient(135deg, var(--ink-25) 0 1.5px, transparent 1.5px 6px);
+  --err-stripe-solid: repeating-linear-gradient(135deg, var(--ink) 0 1.5px, transparent 1.5px 4px);
+  --ledger-shadow: radial-gradient(var(--ink-45) 1px, transparent 1.3px) 0 0/4px 4px;
+  --page-wash: none;
+  --grain-opacity: 0;
+}

@@ -277,11 +277,28 @@ class VideoJobs:
             return self._google()
         if name != "openrouter":
             raise VideoError(f"no video provider called '{name}' in this version", 409)
+        from ..catalog import health
+        from ..config.pass_channel import is_pass_usable, pass_config
+
+        # Pass-first when this invite code explicitly unlocked video modality
+        if is_pass_usable(self.settings, "video"):
+            pcfg = pass_config(self.settings)
+            if pcfg and getattr(pcfg, "code", ""):
+                base = pcfg.base_url.rstrip("/")
+                key = ("omni_pass", base, health.fingerprint(pcfg.code))
+                if key not in self._providers:
+                    from ..providers.openrouter_videos import OpenRouterVideoProvider
+
+                    for old in [k for k in self._providers if k[0] == "omni_pass"]:
+                        stale = self._providers.pop(old)
+                        asyncio.ensure_future(stale.close())
+                    self._providers[key] = OpenRouterVideoProvider(pcfg.code, base)
+                return self._providers[key]
+
         cfg = getattr(getattr(self.settings, "providers", None), "openrouter", None)
         api_key = getattr(cfg, "api_key", "") if cfg is not None else ""
         if not (cfg is not None and getattr(cfg, "enabled", False) and api_key):
             raise VideoError("video models go through OpenRouter: set its key (PROVIDERS__OPENROUTER__API_KEY or the settings page)", 409)
-        from ..catalog import health
 
         base = getattr(cfg, "base_url", None) or "https://openrouter.ai/api/v1"
         key = ("openrouter", base, health.fingerprint(api_key))

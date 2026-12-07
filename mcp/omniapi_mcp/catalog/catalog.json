@@ -1,7 +1,7 @@
 {
  "_note": "Curated overlay for the OmniAPI model catalog. Discovery (live /models) decides what is ONLINE; this file adds pricing, capabilities, status and routing. Prices are USD per 1M tokens unless the pricing object says otherwise. Sources: docs/research/2026-09-25-*.md and 2026-10-01-* Uncurated ids that are fixed snapshots (-YYYY-MM-DD, -0613 style) or moving aliases (-latest) are kept callable but hidden from listings.",
  "version": 1,
- "updated": "2026-10-05",
+ "updated": "2026-12-05",
  "tiers": {
   "cheap": "deepseek-flash",
   "standard": "gemini-3.8-flash",
@@ -32,8 +32,8 @@
    },
    "suggested_tiers": {
     "cheap": "gpt-6-luna",
-    "standard": "gpt-6.1-sol",
-    "strong": "gpt-6-astra"
+    "standard": "gpt-6.2-sol",
+    "strong": "gpt-6.2-astra"
    }
   },
   "anthropic": {
@@ -49,9 +49,9 @@
     "note": "Claude Console (platform.claude.com), Settings > API keys"
    },
    "suggested_tiers": {
-    "cheap": "claude-sonnet-5-5",
+    "cheap": "claude-haiku-5-5",
     "standard": "claude-opus-5-5",
-    "strong": "claude-fable-5-1"
+    "strong": "claude-fable-5-2"
    }
   },
   "google": {
@@ -80,7 +80,7 @@
    "suggested_tiers": {
     "cheap": "gemini-3.5-flash-lite",
     "standard": "gemini-3.8-flash",
-    "strong": "gemini-3.1-pro-preview"
+    "strong": "gemini-4-carbon"
    }
   },
   "deepseek": {
@@ -99,6 +99,114 @@
     "cheap": "deepseek-flash",
     "standard": "deepseek-flash",
     "strong": "deepseek-v4-pro"
+   }
+  },
+  "xai": {
+   "label": "xAI (Grok)",
+   "discovery": "openai_compatible",
+   "harness": null,
+   "modalities": [
+    "text"
+   ],
+   "get_key": {
+    "url": "https://console.x.ai/",
+    "docs": "https://docs.x.ai/developers/quickstart",
+    "note": "xAI Console (console.x.ai)"
+   },
+   "suggested_tiers": {
+    "cheap": "grok-build-0.1",
+    "standard": "grok-4.3",
+    "strong": "grok-4.7"
+   }
+  },
+  "minimax": {
+   "label": "MiniMax",
+   "discovery": "openai_compatible",
+   "harness": "claude",
+   "modalities": [
+    "text"
+   ],
+   "get_key": {
+    "url": "https://platform.minimax.io/",
+    "docs": "https://platform.minimax.io/docs",
+    "note": "MiniMax International Platform (platform.minimax.io)"
+   },
+   "suggested_tiers": {
+    "cheap": "MiniMax-M3.1-Flash",
+    "standard": "MiniMax-M3.1-Flash",
+    "strong": "MiniMax-M4"
+   }
+  },
+  "moonshot": {
+   "label": "Moonshot AI (Kimi)",
+   "discovery": "openai_compatible",
+   "harness": "claude",
+   "modalities": [
+    "text"
+   ],
+   "get_key": {
+    "url": "https://platform.moonshot.ai/",
+    "docs": "https://platform.kimi.ai/docs/pricing/chat",
+    "note": "Moonshot / Kimi International Platform"
+   },
+   "suggested_tiers": {
+    "cheap": "kimi-k3.1-pro",
+    "standard": "kimi-k3.1-pro",
+    "strong": "kimi-k3.1-pro-highspeed"
+   }
+  },
+  "zai": {
+   "label": "Z.ai (GLM)",
+   "discovery": "openai_compatible",
+   "harness": "claude",
+   "modalities": [
+    "text"
+   ],
+   "get_key": {
+    "url": "https://z.ai/manage-apikey",
+    "docs": "https://docs.z.ai/",
+    "note": "Z.ai International Platform (Pay-as-you-go API key)"
+   },
+   "suggested_tiers": {
+    "cheap": "glm-4.7-flashx",
+    "standard": "glm-5.3-flash",
+    "strong": "glm-5.4"
+   }
+  },
+  "qwen": {
+   "label": "Alibaba Qwen",
+   "discovery": "openai_compatible",
+   "harness": null,
+   "modalities": [
+    "text"
+   ],
+   "get_key": {
+    "url": "https://www.alibabacloud.com/help/en/model-studio/get-api-key",
+    "docs": "https://www.alibabacloud.com/help/en/model-studio/getting-started/models",
+    "note": "Alibaba Cloud Model Studio (Singapore international)"
+   },
+   "suggested_tiers": {
+    "cheap": "qwen3.7-flash",
+    "standard": "qwen3.8-flash",
+    "strong": "qwen4-max"
+   }
+  },
+  "mistral": {
+   "label": "Mistral AI",
+   "discovery": "openai_compatible",
+   "harness": null,
+   "modalities": [
+    "text"
+   ],
+   "get_key": {
+    "url": "https://console.mistral.ai/",
+    "docs": "https://docs.mistral.ai/",
+    "note": "Mistral Studio (console.mistral.ai)"
+   },
+   "suggested_tiers": {
+    "cheap": "ministral-3b-2512",
+    "standard": "mistral-small-4-0-26-03",
+    "strong": "mistral-large-4-0"
    }
   },
   "openrouter": {
@@ -251,9 +359,162 @@
     "match": "^scribe",
     "modality": "ignore"
    }
+  ],
+  "xai": [
+   {
+    "match": "(image|imagine|video|embed)",
+    "modality": "ignore"
+   },
+   {
+    "match": "^grok",
+    "modality": "text"
+   }
+  ],
+  "minimax": [
+   {
+    "match": "(?i)(speech|tts|hailuo|video|music|audio|image)",
+    "modality": "ignore"
+   },
+   {
+    "match": "(?i)^minimax",
+    "modality": "text"
+   }
+  ],
+  "moonshot": [
+   {
+    "match": "(embed|tts|asr|speech)",
+    "modality": "ignore"
+   },
+   {
+    "match": "^(kimi|moonshot)",
+    "modality": "text"
+   }
+  ],
+  "zai": [
+   {
+    "match": "(cogview|cogvideo|embedding|rerank|speech|tts|asr)",
+    "modality": "ignore"
+   },
+   {
+    "match": "^glm",
+    "modality": "text"
+   }
+  ],
+  "qwen": [
+   {
+    "match": "(wan|wanx|cosyvoice|paraformer|sambert|qwen-image|qwen-tts|qwen-asr|embedding|rerank)",
+    "modality": "ignore"
+   },
+   {
+    "match": "^qwen",
+    "modality": "text"
+   }
+  ],
+  "mistral": [
+   {
+    "match": "(embed|moderation|ocr|voxtral)",
+    "modality": "ignore"
+   },
+   {
+    "match": "^(mistral|ministral|codestral|devstral|magistral|pixtral|open-mistral)",
+    "modality": "text"
+   }
   ]
  },
  "models": [
+  {
+   "id": "gpt-6.1-terra",
+   "provider": "openai",
+   "modality": "text",
+   "name": "GPT-6.1 Terra",
+   "status": "current",
+   "pricing": {
+    "input": 1,
+    "output": 5,
+    "cached_input": 0.05,
+    "long_context": {
+     "input": 2,
+     "output": 7.5
+    }
+   },
+   "context": 1050000,
+   "max_output": 128000,
+   "capabilities": {
+    "tools": true,
+    "reasoning": true,
+    "vision": true,
+    "structured_output": true,
+    "efforts": [
+     "low",
+     "medium",
+     "high",
+     "xhigh",
+     "max"
+    ]
+   }
+  },
+  {
+   "id": "gpt-6.2-astra",
+   "provider": "openai",
+   "modality": "text",
+   "name": "GPT-6.2 Astra",
+   "status": "current",
+   "pricing": {
+    "input": 8,
+    "output": 40,
+    "cached_input": 0.4,
+    "long_context": {
+     "input": 16,
+     "output": 60
+    }
+   },
+   "context": 1050000,
+   "max_output": 128000,
+   "capabilities": {
+    "tools": true,
+    "reasoning": true,
+    "vision": true,
+    "structured_output": true,
+    "efforts": [
+     "low",
+     "medium",
+     "high",
+     "xhigh",
+     "max"
+    ]
+   }
+  },
+  {
+   "id": "gpt-6.2-sol",
+   "provider": "openai",
+   "modality": "text",
+   "name": "GPT-6.2 Sol",
+   "status": "current",
+   "pricing": {
+    "input": 2,
+    "output": 10,
+    "cached_input": 0.1,
+    "long_context": {
+     "input": 4,
+     "output": 15
+    }
+   },
+   "context": 1050000,
+   "max_output": 128000,
+   "capabilities": {
+    "tools": true,
+    "reasoning": true,
+    "vision": true,
+    "structured_output": true,
+    "efforts": [
+     "low",
+     "medium",
+     "high",
+     "xhigh",
+     "max"
+    ]
+   }
+  },
   {
    "id": "gpt-6-astra",
    "provider": "openai",
@@ -276,11 +537,19 @@
     "tools": true,
     "structured_output": true,
     "reasoning": true,
-    "vision": true
+    "vision": true,
+    "efforts": [
+     "low",
+     "medium",
+     "high",
+     "xhigh",
+     "max"
+    ]
    },
    "leaderboard": {
     "artificial_analysis": 53
-   }
+   },
+   "note": "legacy (still available); superseded by gpt-6.2-astra"
   },
   {
    "id": "gpt-6-sol",
@@ -304,7 +573,14 @@
     "tools": true,
     "structured_output": true,
     "reasoning": true,
-    "vision": true
+    "vision": true,
+    "efforts": [
+     "low",
+     "medium",
+     "high",
+     "xhigh",
+     "max"
+    ]
    },
    "leaderboard": {
     "artificial_analysis": 48
@@ -333,7 +609,14 @@
     "tools": true,
     "structured_output": true,
     "reasoning": true,
-    "vision": true
+    "vision": true,
+    "efforts": [
+     "low",
+     "medium",
+     "high",
+     "xhigh",
+     "max"
+    ]
    }
   },
   {
@@ -456,7 +739,7 @@
    "provider": "openai",
    "modality": "text",
    "name": "GPT-5.4 nano",
-   "status": "current",
+   "status": "deprecated",
    "pricing": {
     "input": 0.2,
     "cached_input": 0.02,
@@ -469,14 +752,16 @@
     "vision": true
    },
    "context": 400000,
-   "max_output": 128000
+   "max_output": 128000,
+   "shutdown": "2027-04-01",
+   "replacement": "gpt-6-luna"
   },
   {
    "id": "gpt-5.3-codex",
    "provider": "openai",
    "modality": "text",
    "name": "GPT-5.3 Codex",
-   "status": "current",
+   "status": "deprecated",
    "pricing": {
     "input": 1.75,
     "cached_input": 0.175,
@@ -490,7 +775,63 @@
    },
    "context": 400000,
    "max_output": 128000,
-   "note": "Responses API only (not Chat Completions): use it through dispatch (Codex), not chat"
+   "note": "Responses API only (not Chat Completions): use it through dispatch (Codex), not chat",
+   "shutdown": "2027-04-01",
+   "replacement": "gpt-6.2-sol"
+  },
+  {
+   "id": "claude-haiku-5-5",
+   "provider": "anthropic",
+   "modality": "text",
+   "name": "Claude Haiku 5.5",
+   "status": "current",
+   "pricing": {
+    "input": 0.1,
+    "output": 0.5,
+    "cached_input": 0.01
+   },
+   "context": 1000000,
+   "max_output": 128000,
+   "capabilities": {
+    "tools": true,
+    "reasoning": true,
+    "vision": true,
+    "structured_output": true,
+    "efforts": [
+     "low",
+     "medium",
+     "high",
+     "xhigh",
+     "max"
+    ]
+   }
+  },
+  {
+   "id": "claude-fable-5-2",
+   "provider": "anthropic",
+   "modality": "text",
+   "name": "Claude Fable 5.2",
+   "status": "current",
+   "pricing": {
+    "input": 8,
+    "output": 40,
+    "cached_input": 0.2
+   },
+   "context": 1000000,
+   "max_output": 128000,
+   "capabilities": {
+    "tools": true,
+    "reasoning": true,
+    "vision": true,
+    "structured_output": true,
+    "efforts": [
+     "low",
+     "medium",
+     "high",
+     "xhigh",
+     "max"
+    ]
+   }
   },
   {
    "id": "claude-fable-5-1",
@@ -508,13 +849,21 @@
     "tools": true,
     "structured_output": true,
     "reasoning": true,
-    "vision": true
+    "vision": true,
+    "efforts": [
+     "low",
+     "medium",
+     "high",
+     "xhigh",
+     "max"
+    ]
    },
    "leaderboard": {
     "lmarena_text": 5,
     "artificial_analysis": 53
    },
-   "max_output": 128000
+   "max_output": 128000,
+   "note": "legacy (still available); superseded by claude-fable-5-2"
   },
   {
    "id": "claude-fable-5",
@@ -532,7 +881,14 @@
     "tools": true,
     "structured_output": true,
     "reasoning": true,
-    "vision": true
+    "vision": true,
+    "efforts": [
+     "low",
+     "medium",
+     "high",
+     "xhigh",
+     "max"
+    ]
    },
    "leaderboard": {
     "lmarena_text": 1
@@ -556,7 +912,14 @@
     "tools": true,
     "structured_output": true,
     "reasoning": true,
-    "vision": true
+    "vision": true,
+    "efforts": [
+     "low",
+     "medium",
+     "high",
+     "xhigh",
+     "max"
+    ]
    },
    "leaderboard": {
     "artificial_analysis": 58
@@ -579,7 +942,14 @@
     "tools": true,
     "structured_output": true,
     "reasoning": true,
-    "vision": true
+    "vision": true,
+    "efforts": [
+     "low",
+     "medium",
+     "high",
+     "xhigh",
+     "max"
+    ]
    },
    "max_output": 128000,
    "note": "legacy (still available); no shutdown date announced"
@@ -600,7 +970,14 @@
     "tools": true,
     "structured_output": true,
     "reasoning": true,
-    "vision": true
+    "vision": true,
+    "efforts": [
+     "low",
+     "medium",
+     "high",
+     "xhigh",
+     "max"
+    ]
    },
    "max_output": 128000,
    "note": "legacy (still available); no shutdown date announced"
@@ -622,7 +999,14 @@
     "tools": true,
     "structured_output": true,
     "reasoning": true,
-    "vision": true
+    "vision": true,
+    "efforts": [
+     "low",
+     "medium",
+     "high",
+     "xhigh",
+     "max"
+    ]
    },
    "max_output": 128000,
    "note": "legacy (still available); no shutdown date announced"
@@ -643,7 +1027,13 @@
     "tools": true,
     "structured_output": true,
     "reasoning": true,
-    "vision": true
+    "vision": true,
+    "efforts": [
+     "low",
+     "medium",
+     "high",
+     "max"
+    ]
    },
    "max_output": 128000,
    "note": "legacy (still available); no shutdown date announced"
@@ -664,7 +1054,14 @@
     "tools": true,
     "structured_output": true,
     "reasoning": true,
-    "vision": true
+    "vision": true,
+    "efforts": [
+     "low",
+     "medium",
+     "high",
+     "xhigh",
+     "max"
+    ]
    },
    "max_output": 128000,
    "note": "legacy (still available); no shutdown date announced"
@@ -688,6 +1085,116 @@
    "context": 200000,
    "max_output": 64000,
    "note": "retirement not sooner than 2026-10-15 — recheck"
+  },
+  {
+   "id": "gemini-4-argon",
+   "provider": "google",
+   "modality": "text",
+   "name": "Gemini 4 Argon",
+   "status": "deprecated",
+   "pricing": {
+    "input": 4,
+    "output": 20,
+    "cached_input": 0.2
+   },
+   "context": 1048576,
+   "max_output": 32768,
+   "capabilities": {
+    "tools": true,
+    "reasoning": true,
+    "vision": true,
+    "structured_output": true,
+    "audio_input": true,
+    "efforts": [
+     "low",
+     "medium",
+     "high",
+     "xhigh"
+    ]
+   },
+   "shutdown": "2026-12-15",
+   "replacement": "gemini-4-carbon"
+  },
+  {
+   "id": "gemini-4-carbon",
+   "provider": "google",
+   "modality": "text",
+   "name": "Gemini 4 Carbon",
+   "status": "current",
+   "pricing": {
+    "input": 4,
+    "output": 20,
+    "cached_input": 0.2
+   },
+   "context": 1048576,
+   "max_output": 32768,
+   "capabilities": {
+    "tools": true,
+    "reasoning": true,
+    "vision": true,
+    "structured_output": true,
+    "audio_input": true,
+    "efforts": [
+     "low",
+     "medium",
+     "high",
+     "xhigh"
+    ]
+   }
+  },
+  {
+   "id": "gemini-4-hydrogen",
+   "provider": "google",
+   "modality": "text",
+   "name": "Gemini 4 Hydrogen",
+   "status": "current",
+   "pricing": {
+    "input": 1.5,
+    "output": 7.5,
+    "cached_input": 0.075
+   },
+   "context": 1048576,
+   "max_output": 65536,
+   "capabilities": {
+    "tools": true,
+    "reasoning": true,
+    "vision": true,
+    "structured_output": true,
+    "audio_input": true,
+    "efforts": [
+     "low",
+     "medium",
+     "high",
+     "xhigh"
+    ]
+   }
+  },
+  {
+   "id": "gemini-4-neon",
+   "provider": "google",
+   "modality": "text",
+   "name": "Gemini 4 Neon",
+   "status": "current",
+   "pricing": {
+    "input": 3,
+    "output": 15,
+    "cached_input": 0.15
+   },
+   "context": 1048576,
+   "max_output": 65536,
+   "capabilities": {
+    "tools": true,
+    "reasoning": true,
+    "vision": true,
+    "structured_output": true,
+    "audio_input": true,
+    "efforts": [
+     "low",
+     "medium",
+     "high",
+     "xhigh"
+    ]
+   }
   },
   {
    "id": "gemini-3.8-flash",
@@ -897,7 +1404,7 @@
    "provider": "openai",
    "modality": "image",
    "name": "GPT Image 2",
-   "status": "current",
+   "status": "deprecated",
    "pricing": {
     "unit": "per_1m_tokens",
     "text_input": 5,
@@ -913,14 +1420,16 @@
    "leaderboard": {
     "lmarena_t2i": 3,
     "lmarena_edit": 3
-   }
+   },
+   "shutdown": "2027-02-10",
+   "replacement": "gpt-image-2.5-sunburst"
   },
   {
    "id": "gpt-image-1.5",
    "provider": "openai",
    "modality": "image",
    "name": "GPT Image 1.5",
-   "status": "deprecated",
+   "status": "retired",
    "shutdown": "2026-12-01",
    "replacement": "gpt-image-2.5-sunburst",
    "pricing": {
@@ -938,7 +1447,7 @@
    "provider": "openai",
    "modality": "image",
    "name": "GPT Image 1",
-   "status": "deprecated",
+   "status": "retired",
    "shutdown": "2026-10-23",
    "replacement": "gpt-image-2",
    "pricing": {
@@ -956,7 +1465,7 @@
    "provider": "openai",
    "modality": "image",
    "name": "GPT Image 1 mini",
-   "status": "deprecated",
+   "status": "retired",
    "shutdown": "2026-12-01",
    "replacement": "gpt-image-2.5-sunburst",
    "pricing": {
@@ -1138,7 +1647,7 @@
    "provider": "openai",
    "modality": "speech",
    "name": "GPT-4o mini TTS",
-   "status": "current",
+   "status": "deprecated",
    "pricing": {
     "unit": "per_1m_tokens",
     "text_input": 0.6,
@@ -1146,7 +1655,8 @@
    },
    "capabilities": {
     "instructions": true
-   }
+   },
+   "shutdown": "2027-01-06"
   },
   {
    "id": "tts-1",
@@ -1309,7 +1819,8 @@
    "name": "Gemini 3.1 Flash TTS (preview, legacy)",
    "status": "deprecated",
    "replacement": "gemini-3.8-flash-tts",
-   "pricing": null
+   "pricing": null,
+   "shutdown": "2026-12-18"
   },
   {
    "id": "V6",
@@ -1459,7 +1970,7 @@
    "name": "GPT-5",
    "status": "deprecated",
    "shutdown": "2026-12-11",
-   "replacement": "gpt-5.6-sol",
+   "replacement": "gpt-6.2-sol",
    "pricing": {
     "input": 1.25,
     "cached_input": 0.125,
@@ -1517,7 +2028,7 @@
    "name": "GPT-5 Mini",
    "status": "deprecated",
    "shutdown": "2026-12-11",
-   "replacement": "gpt-5.6-terra",
+   "replacement": "gpt-6.1-terra",
    "pricing": {
     "input": 0.25,
     "cached_input": 0.025,
@@ -1540,7 +2051,7 @@
    "name": "GPT-5 Nano",
    "status": "deprecated",
    "shutdown": "2026-12-11",
-   "replacement": "gpt-5.6-luna",
+   "replacement": "gpt-6-luna",
    "pricing": {
     "input": 0.05,
     "cached_input": 0.005,
@@ -1563,7 +2074,7 @@
    "name": "GPT-5 Pro",
    "status": "deprecated",
    "shutdown": "2026-12-11",
-   "replacement": "gpt-5.6-sol",
+   "replacement": "gpt-6.2-sol",
    "pricing": {
     "input": 15,
     "output": 120,
@@ -1584,7 +2095,7 @@
    "provider": "openai",
    "modality": "text",
    "name": "GPT-5.1",
-   "status": "current",
+   "status": "deprecated",
    "pricing": {
     "input": 1.25,
     "cached_input": 0.125,
@@ -1598,7 +2109,9 @@
     "reasoning": true,
     "vision": true
    },
-   "note": "no shutdown announced (sibling chat/codex variants were shut down 2026-07-23)"
+   "note": "no shutdown announced (sibling chat/codex variants were shut down 2026-07-23)",
+   "shutdown": "2027-04-01",
+   "replacement": "gpt-6.2-sol"
   },
   {
    "id": "gpt-5.1-chat-latest",
@@ -1842,7 +2355,14 @@
     "tools": true,
     "structured_output": true,
     "reasoning": true,
-    "vision": true
+    "vision": true,
+    "efforts": [
+     "low",
+     "medium",
+     "high",
+     "xhigh",
+     "max"
+    ]
    }
   },
   {
@@ -1850,7 +2370,7 @@
    "provider": "openai",
    "modality": "text",
    "name": "GPT-3.5 Turbo",
-   "status": "deprecated",
+   "status": "retired",
    "shutdown": "2026-10-23",
    "replacement": "gpt-5.6-terra",
    "pricing": {
@@ -1879,7 +2399,7 @@
    "provider": "openai",
    "modality": "text",
    "name": "GPT-4",
-   "status": "deprecated",
+   "status": "retired",
    "shutdown": "2026-10-23",
    "replacement": "gpt-5.6-sol",
    "pricing": {
@@ -1895,7 +2415,7 @@
    "provider": "openai",
    "modality": "text",
    "name": "GPT-4 Turbo",
-   "status": "deprecated",
+   "status": "retired",
    "shutdown": "2026-10-23",
    "replacement": "gpt-5.6-sol",
    "pricing": {
@@ -1914,7 +2434,7 @@
    "provider": "openai",
    "modality": "text",
    "name": "GPT-4.1",
-   "status": "current",
+   "status": "deprecated",
    "pricing": {
     "input": 2,
     "cached_input": 0.5,
@@ -1926,14 +2446,16 @@
     "tools": true,
     "structured_output": true,
     "vision": true
-   }
+   },
+   "shutdown": "2027-01-14",
+   "replacement": "gpt-6-luna"
   },
   {
    "id": "gpt-4.1-mini",
    "provider": "openai",
    "modality": "text",
    "name": "GPT-4.1 mini",
-   "status": "current",
+   "status": "deprecated",
    "pricing": {
     "input": 0.4,
     "cached_input": 0.1,
@@ -1945,14 +2467,16 @@
     "tools": true,
     "structured_output": true,
     "vision": true
-   }
+   },
+   "shutdown": "2027-01-14",
+   "replacement": "gpt-6-luna"
   },
   {
    "id": "gpt-4.1-nano",
    "provider": "openai",
    "modality": "text",
    "name": "GPT-4.1 nano",
-   "status": "deprecated",
+   "status": "retired",
    "shutdown": "2026-10-23",
    "replacement": "gpt-5.6-luna",
    "pricing": {
@@ -1973,7 +2497,7 @@
    "provider": "openai",
    "modality": "text",
    "name": "GPT-4o",
-   "status": "current",
+   "status": "deprecated",
    "pricing": {
     "input": 2.5,
     "cached_input": 1.25,
@@ -1985,14 +2509,16 @@
     "tools": true,
     "structured_output": true,
     "vision": true
-   }
+   },
+   "shutdown": "2027-01-14",
+   "replacement": "gpt-6-luna"
   },
   {
    "id": "gpt-4o-mini",
    "provider": "openai",
    "modality": "text",
    "name": "GPT-4o mini",
-   "status": "current",
+   "status": "deprecated",
    "pricing": {
     "input": 0.15,
     "cached_input": 0.075,
@@ -2004,14 +2530,16 @@
     "tools": true,
     "structured_output": true,
     "vision": true
-   }
+   },
+   "shutdown": "2027-01-14",
+   "replacement": "gpt-6-luna"
   },
   {
    "id": "o1",
    "provider": "openai",
    "modality": "text",
    "name": "o1",
-   "status": "deprecated",
+   "status": "retired",
    "shutdown": "2026-10-23",
    "replacement": "gpt-5.6-sol",
    "pricing": {
@@ -2033,7 +2561,7 @@
    "provider": "openai",
    "modality": "text",
    "name": "o1-pro",
-   "status": "deprecated",
+   "status": "retired",
    "shutdown": "2026-10-23",
    "replacement": "gpt-5.6-sol",
    "pricing": {
@@ -2057,7 +2585,7 @@
    "name": "o3",
    "status": "deprecated",
    "shutdown": "2026-12-11",
-   "replacement": "gpt-5.6-sol",
+   "replacement": "gpt-6.2-sol",
    "pricing": {
     "input": 2,
     "cached_input": 0.5,
@@ -2078,7 +2606,7 @@
    "provider": "openai",
    "modality": "text",
    "name": "o3-mini",
-   "status": "deprecated",
+   "status": "retired",
    "shutdown": "2026-10-23",
    "replacement": "gpt-5.6-sol",
    "pricing": {
@@ -2101,7 +2629,7 @@
    "name": "o3-pro",
    "status": "deprecated",
    "shutdown": "2026-12-11",
-   "replacement": "gpt-5.6-sol",
+   "replacement": "gpt-6.2-sol",
    "pricing": {
     "input": 20,
     "output": 80
@@ -2121,7 +2649,7 @@
    "provider": "openai",
    "modality": "text",
    "name": "o4-mini",
-   "status": "deprecated",
+   "status": "retired",
    "shutdown": "2026-10-23",
    "replacement": "gpt-5.6-terra",
    "pricing": {
@@ -2143,7 +2671,7 @@
    "provider": "google",
    "modality": "text",
    "name": "Gemini 2.5 Pro",
-   "status": "current",
+   "status": "deprecated",
    "pricing": {
     "input": 1.25,
     "cached_input": 0.125,
@@ -2162,7 +2690,9 @@
     "reasoning": true,
     "vision": true
    },
-   "note": "legacy: Google limits access to accounts that already used 2.5 models; no shutdown date announced"
+   "note": "legacy: Google limits access to accounts that already used 2.5 models; no shutdown date announced",
+   "shutdown": "2026-12-01",
+   "replacement": "gemini-3.8-flash"
   },
   {
    "id": "gemini-2.5-flash",
@@ -2184,7 +2714,9 @@
     "reasoning": true,
     "vision": true
    },
-   "note": "Google offers it only to users who have used it before (new keys get 404); officially not shut down, no date announced"
+   "note": "Google offers it only to users who have used it before (new keys get 404); officially not shut down, no date announced",
+   "shutdown": "2026-12-01",
+   "replacement": "gemini-3.5-flash-lite"
   },
   {
    "id": "gemini-2.5-flash-lite",
@@ -2353,12 +2885,31 @@
     "audio": true
    },
    "video_params": {
-    "durations": [3, 4, 5, 6, 7, 8, 9, 10],
-    "resolutions": ["360p", "720p", "1080p"],
+    "durations": [
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10
+    ],
+    "resolutions": [
+     "360p",
+     "720p",
+     "1080p"
+    ],
     "default_resolution": "720p",
-    "aspect_ratios": ["16:9", "9:16"],
+    "aspect_ratios": [
+     "16:9",
+     "9:16"
+    ],
     "sizes": [],
-    "frames": ["first_frame", "last_frame"],
+    "frames": [
+     "first_frame",
+     "last_frame"
+    ],
     "audio": true,
     "audio_fixed": true,
     "last_frame_needs_first": true,
@@ -2384,7 +2935,14 @@
    "capabilities": {
     "tools": true,
     "reasoning": true,
-    "vision": true
+    "vision": true,
+    "efforts": [
+     "low",
+     "medium",
+     "high",
+     "xhigh",
+     "max"
+    ]
    }
   },
   {
@@ -2404,7 +2962,13 @@
    "capabilities": {
     "tools": true,
     "reasoning": true,
-    "vision": true
+    "vision": true,
+    "efforts": [
+     "low",
+     "medium",
+     "high",
+     "max"
+    ]
    },
    "note": "legacy (still available); retirement not sooner than 2027-02-17"
   },
@@ -2413,7 +2977,7 @@
    "provider": "anthropic",
    "modality": "text",
    "name": "Claude Sonnet 4.5",
-   "status": "deprecated",
+   "status": "retired",
    "shutdown": "2026-11-30",
    "replacement": "claude-sonnet-5-5",
    "pricing": {
@@ -2435,7 +2999,7 @@
    "provider": "anthropic",
    "modality": "text",
    "name": "Claude Opus 4.5",
-   "status": "current",
+   "status": "deprecated",
    "pricing": {
     "input": 5,
     "cached_input": 0.5,
@@ -2449,7 +3013,1123 @@
     "reasoning": true,
     "vision": true
    },
-   "note": "legacy (still available); retirement not sooner than 2026-11-24 — recheck before then"
+   "note": "legacy (still available); retirement not sooner than 2026-11-24 — recheck before then",
+   "shutdown": "2027-01-22",
+   "replacement": "claude-opus-5-5"
+  },
+  {
+   "id": "claude-mythos-5-2",
+   "provider": "anthropic",
+   "modality": "text",
+   "name": "Claude Mythos 5.2",
+   "status": "current",
+   "pricing": {
+    "input": 8,
+    "output": 40,
+    "cached_input": 0.2
+   },
+   "context": 1000000,
+   "max_output": 128000,
+   "capabilities": {
+    "tools": true,
+    "reasoning": true,
+    "efforts": [
+     "low",
+     "medium",
+     "high",
+     "xhigh",
+     "max"
+    ],
+    "vision": true,
+    "structured_output": true
+   }
+  },
+  {
+   "id": "grok-4.7",
+   "provider": "xai",
+   "modality": "text",
+   "name": "Grok 4.7",
+   "status": "current",
+   "aliases": [
+    "grok-4.7-latest"
+   ],
+   "pricing": {
+    "input": 2.0,
+    "cached_input": 0.5,
+    "output": 6.0,
+    "long_context": {
+     "input": 4.0,
+     "output": 12.0
+    },
+    "note": "long_context applies at >=200K tokens"
+   },
+   "context": 500000,
+   "max_output": 128000,
+   "capabilities": {
+    "tools": true,
+    "vision": true,
+    "reasoning": true,
+    "efforts": [
+     "low",
+     "medium",
+     "high",
+     "xhigh"
+    ],
+    "structured_output": true
+   }
+  },
+  {
+   "id": "grok-4.6",
+   "provider": "xai",
+   "modality": "text",
+   "name": "Grok 4.6",
+   "status": "current",
+   "aliases": [
+    "grok-4.6-latest"
+   ],
+   "pricing": {
+    "input": 2.0,
+    "cached_input": 0.5,
+    "output": 6.0,
+    "long_context": {
+     "input": 4.0,
+     "output": 12.0
+    }
+   },
+   "context": 500000,
+   "max_output": 128000,
+   "capabilities": {
+    "tools": true,
+    "vision": true,
+    "reasoning": true,
+    "efforts": [
+     "low",
+     "medium",
+     "high",
+     "xhigh"
+    ],
+    "structured_output": true
+   }
+  },
+  {
+   "id": "grok-4.5",
+   "provider": "xai",
+   "modality": "text",
+   "name": "Grok 4.5",
+   "status": "current",
+   "aliases": [
+    "grok-4.5-latest",
+    "grok-build-latest"
+   ],
+   "pricing": {
+    "input": 2.0,
+    "cached_input": 0.3,
+    "output": 6.0
+   },
+   "context": 500000,
+   "max_output": 128000,
+   "capabilities": {
+    "tools": true,
+    "vision": true,
+    "reasoning": true,
+    "efforts": [
+     "low",
+     "medium",
+     "high"
+    ],
+    "structured_output": true
+   }
+  },
+  {
+   "id": "grok-4.3",
+   "provider": "xai",
+   "modality": "text",
+   "name": "Grok 4.3",
+   "status": "current",
+   "aliases": [
+    "grok-4.3-latest"
+   ],
+   "pricing": {
+    "input": 1.25,
+    "cached_input": 0.2,
+    "output": 2.5
+   },
+   "context": 1000000,
+   "max_output": 128000,
+   "capabilities": {
+    "tools": true,
+    "vision": true,
+    "reasoning": true,
+    "efforts": [
+     "none",
+     "low",
+     "medium",
+     "high",
+     "xhigh"
+    ],
+    "structured_output": true
+   }
+  },
+  {
+   "id": "grok-4.20-0309-reasoning",
+   "provider": "xai",
+   "modality": "text",
+   "name": "Grok 4.20 Reasoning",
+   "status": "current",
+   "pricing": {
+    "input": 1.25,
+    "cached_input": 0.2,
+    "output": 2.5
+   },
+   "context": 1000000,
+   "max_output": 128000,
+   "capabilities": {
+    "tools": true,
+    "vision": true,
+    "reasoning": true,
+    "efforts": [
+     "low",
+     "medium",
+     "high",
+     "xhigh"
+    ]
+   }
+  },
+  {
+   "id": "grok-4.20-0309-non-reasoning",
+   "provider": "xai",
+   "modality": "text",
+   "name": "Grok 4.20 Non-Reasoning",
+   "status": "current",
+   "pricing": {
+    "input": 1.25,
+    "cached_input": 0.2,
+    "output": 2.5
+   },
+   "context": 1000000,
+   "max_output": 128000,
+   "capabilities": {
+    "tools": true,
+    "vision": true,
+    "reasoning": false
+   }
+  },
+  {
+   "id": "grok-build-0.1",
+   "provider": "xai",
+   "modality": "text",
+   "name": "Grok Build 0.1",
+   "status": "current",
+   "pricing": {
+    "input": 1.0,
+    "cached_input": 0.2,
+    "output": 2.0
+   },
+   "context": 256000,
+   "capabilities": {
+    "tools": true,
+    "vision": true,
+    "reasoning": false
+   }
+  },
+  {
+   "id": "grok-3",
+   "provider": "xai",
+   "modality": "text",
+   "name": "Grok 3",
+   "status": "retired",
+   "shutdown": "2026-05-15",
+   "replacement": "grok-4.3",
+   "pricing": null,
+   "capabilities": {}
+  },
+  {
+   "id": "grok-4-0709",
+   "provider": "xai",
+   "modality": "text",
+   "name": "Grok 4",
+   "status": "retired",
+   "shutdown": "2026-05-15",
+   "replacement": "grok-4.3",
+   "pricing": null,
+   "capabilities": {}
+  },
+  {
+   "id": "grok-code-fast-1",
+   "provider": "xai",
+   "modality": "text",
+   "name": "Grok Code Fast 1",
+   "status": "retired",
+   "shutdown": "2026-05-15",
+   "replacement": "grok-build-0.1",
+   "pricing": null,
+   "capabilities": {}
+  },
+  {
+   "id": "MiniMax-M4",
+   "provider": "minimax",
+   "modality": "text",
+   "name": "MiniMax-M4",
+   "status": "current",
+   "pricing": {
+    "input": 0.8,
+    "cached_input": 0.05,
+    "output": 3.1
+   },
+   "context": 1000000,
+   "max_output": 524288,
+   "capabilities": {
+    "tools": true,
+    "vision": true,
+    "reasoning": true,
+    "efforts": [
+     "low",
+     "medium",
+     "high",
+     "xhigh",
+     "max"
+    ],
+    "structured_output": true,
+    "anthropic_endpoint": true
+   }
+  },
+  {
+   "id": "MiniMax-M3.1-Flash",
+   "provider": "minimax",
+   "modality": "text",
+   "name": "MiniMax-M3.1-Flash",
+   "status": "current",
+   "pricing": {
+    "input": 0.15,
+    "cached_input": 0.015,
+    "output": 0.6
+   },
+   "context": 1000000,
+   "max_output": 524288,
+   "capabilities": {
+    "tools": true,
+    "vision": true,
+    "reasoning": true,
+    "efforts": [
+     "low",
+     "medium",
+     "high",
+     "xhigh",
+     "max"
+    ],
+    "anthropic_endpoint": true
+   }
+  },
+  {
+   "id": "MiniMax-M3",
+   "provider": "minimax",
+   "modality": "text",
+   "name": "MiniMax-M3",
+   "status": "current",
+   "pricing": {
+    "input": 0.3,
+    "cached_input": 0.06,
+    "output": 1.2,
+    "note": "third-party reference pricing"
+   },
+   "context": 1000000,
+   "max_output": 524288,
+   "capabilities": {
+    "tools": true,
+    "vision": true,
+    "reasoning": true,
+    "efforts": [
+     "none",
+     "low",
+     "medium",
+     "high"
+    ],
+    "anthropic_endpoint": true
+   },
+   "note": "legacy (previous generation)"
+  },
+  {
+   "id": "MiniMax-M2.7",
+   "provider": "minimax",
+   "modality": "text",
+   "name": "MiniMax-M2.7",
+   "status": "retired",
+   "shutdown": "2026-11-18",
+   "replacement": "MiniMax-M3.1-Flash",
+   "pricing": null,
+   "capabilities": {}
+  },
+  {
+   "id": "MiniMax-M2.5",
+   "provider": "minimax",
+   "modality": "text",
+   "name": "MiniMax-M2.5",
+   "status": "retired",
+   "shutdown": "2026-11-18",
+   "replacement": "MiniMax-M3.1-Flash",
+   "pricing": null,
+   "capabilities": {}
+  },
+  {
+   "id": "kimi-k3.1-pro",
+   "provider": "moonshot",
+   "modality": "text",
+   "name": "Kimi K3.1 Pro",
+   "status": "current",
+   "pricing": {
+    "input": 2.0,
+    "cached_input": 0.2,
+    "output": 10.0
+   },
+   "context": 1048576,
+   "max_output": 131072,
+   "capabilities": {
+    "tools": true,
+    "vision": true,
+    "reasoning": true,
+    "efforts": [
+     "low",
+     "high",
+     "max"
+    ],
+    "structured_output": true,
+    "anthropic_endpoint": true
+   }
+  },
+  {
+   "id": "kimi-k3.1-pro-highspeed",
+   "provider": "moonshot",
+   "modality": "text",
+   "name": "Kimi K3.1 Pro Highspeed",
+   "status": "current",
+   "pricing": {
+    "input": 4.0,
+    "cached_input": 0.2,
+    "output": 20.0
+   },
+   "context": 1048576,
+   "max_output": 131072,
+   "capabilities": {
+    "tools": true,
+    "vision": true,
+    "reasoning": true,
+    "efforts": [
+     "low",
+     "high",
+     "max"
+    ],
+    "structured_output": true,
+    "anthropic_endpoint": true
+   }
+  },
+  {
+   "id": "kimi-k3",
+   "provider": "moonshot",
+   "modality": "text",
+   "name": "Kimi K3",
+   "status": "current",
+   "pricing": {
+    "input": 3.0,
+    "cached_input": 0.3,
+    "output": 15.0
+   },
+   "context": 1048576,
+   "max_output": 131072,
+   "capabilities": {
+    "tools": true,
+    "vision": true,
+    "reasoning": true,
+    "efforts": [
+     "low",
+     "high",
+     "max"
+    ],
+    "anthropic_endpoint": true
+   },
+   "note": "legacy (previous flagship)"
+  },
+  {
+   "id": "kimi-k2.6",
+   "provider": "moonshot",
+   "modality": "text",
+   "name": "Kimi K2.6",
+   "status": "deprecated",
+   "shutdown": "2026-12-31",
+   "replacement": "kimi-k3.1-pro",
+   "pricing": {
+    "input": 0.95,
+    "cached_input": 0.16,
+    "output": 4.0
+   },
+   "context": 262144,
+   "capabilities": {
+    "tools": true,
+    "reasoning": true,
+    "efforts": [
+     "none",
+     "low",
+     "high"
+    ]
+   }
+  },
+  {
+   "id": "kimi-k2.7-code",
+   "provider": "moonshot",
+   "modality": "text",
+   "name": "Kimi K2.7 Code",
+   "status": "deprecated",
+   "shutdown": "2026-12-31",
+   "replacement": "kimi-k3.1-pro",
+   "pricing": {
+    "input": 0.95,
+    "cached_input": 0.19,
+    "output": 4.0
+   },
+   "context": 262144,
+   "capabilities": {
+    "tools": true,
+    "reasoning": true,
+    "efforts": [
+     "none",
+     "low",
+     "high"
+    ]
+   }
+  },
+  {
+   "id": "kimi-k2.5",
+   "provider": "moonshot",
+   "modality": "text",
+   "name": "Kimi K2.5",
+   "status": "retired",
+   "shutdown": "2026-08-31",
+   "replacement": "kimi-k3.1-pro",
+   "pricing": null,
+   "capabilities": {}
+  },
+  {
+   "id": "glm-5.4",
+   "provider": "zai",
+   "modality": "text",
+   "name": "GLM-5.4",
+   "status": "current",
+   "pricing": {
+    "input": 1.4,
+    "cached_input": 0.26,
+    "output": 4.4
+   },
+   "context": 1048576,
+   "max_output": 131072,
+   "capabilities": {
+    "tools": true,
+    "vision": true,
+    "reasoning": true,
+    "efforts": [
+     "low",
+     "high",
+     "max"
+    ],
+    "anthropic_endpoint": true
+   }
+  },
+  {
+   "id": "glm-5.3",
+   "provider": "zai",
+   "modality": "text",
+   "name": "GLM-5.3",
+   "status": "current",
+   "pricing": {
+    "input": 1.4,
+    "cached_input": 0.26,
+    "output": 4.4
+   },
+   "context": 1048576,
+   "max_output": 131072,
+   "capabilities": {
+    "tools": true,
+    "vision": false,
+    "reasoning": true,
+    "efforts": [
+     "low",
+     "high",
+     "max"
+    ],
+    "anthropic_endpoint": true
+   }
+  },
+  {
+   "id": "glm-5.3-flash",
+   "provider": "zai",
+   "modality": "text",
+   "name": "GLM-5.3-Flash",
+   "status": "current",
+   "pricing": {
+    "input": 0.15,
+    "cached_input": 0.03,
+    "output": 0.5
+   },
+   "context": 1048576,
+   "max_output": 131072,
+   "capabilities": {
+    "tools": true,
+    "vision": true,
+    "reasoning": true,
+    "efforts": [
+     "none",
+     "low",
+     "high"
+    ],
+    "anthropic_endpoint": true
+   }
+  },
+  {
+   "id": "glm-5.3-flashx",
+   "provider": "zai",
+   "modality": "text",
+   "name": "GLM-5.3-FlashX",
+   "status": "current",
+   "pricing": {
+    "input": 0.37,
+    "cached_input": 0.075,
+    "output": 1.25
+   },
+   "context": 1048576,
+   "max_output": 131072,
+   "capabilities": {
+    "tools": true,
+    "vision": true,
+    "reasoning": true,
+    "efforts": [
+     "none",
+     "low",
+     "high"
+    ],
+    "anthropic_endpoint": true
+   }
+  },
+  {
+   "id": "glm-5.2",
+   "provider": "zai",
+   "modality": "text",
+   "name": "GLM-5.2",
+   "status": "current",
+   "pricing": {
+    "input": 1.4,
+    "cached_input": 0.26,
+    "output": 4.4
+   },
+   "context": 1048576,
+   "capabilities": {
+    "tools": true,
+    "vision": false,
+    "reasoning": true,
+    "anthropic_endpoint": true
+   },
+   "note": "legacy (previous generation)"
+  },
+  {
+   "id": "glm-5-turbo",
+   "provider": "zai",
+   "modality": "text",
+   "name": "GLM-5-Turbo",
+   "status": "current",
+   "pricing": {
+    "input": 1.2,
+    "cached_input": 0.24,
+    "output": 4.0
+   },
+   "context": 200000,
+   "max_output": 131072,
+   "capabilities": {
+    "tools": true,
+    "reasoning": true,
+    "anthropic_endpoint": true
+   }
+  },
+  {
+   "id": "glm-5",
+   "provider": "zai",
+   "modality": "text",
+   "name": "GLM-5",
+   "status": "current",
+   "pricing": {
+    "input": 1.0,
+    "cached_input": 0.2,
+    "output": 3.2
+   },
+   "context": 205000,
+   "max_output": 131072,
+   "capabilities": {
+    "tools": true,
+    "vision": false,
+    "reasoning": true,
+    "efforts": [
+     "none",
+     "low",
+     "high"
+    ]
+   }
+  },
+  {
+   "id": "glm-4.7",
+   "provider": "zai",
+   "modality": "text",
+   "name": "GLM-4.7",
+   "status": "current",
+   "pricing": {
+    "input": 0.6,
+    "cached_input": 0.11,
+    "output": 2.2
+   },
+   "context": 200000,
+   "max_output": 131072,
+   "capabilities": {
+    "tools": true,
+    "vision": false,
+    "reasoning": true,
+    "efforts": [
+     "none",
+     "low",
+     "high"
+    ]
+   }
+  },
+  {
+   "id": "glm-4.7-flashx",
+   "provider": "zai",
+   "modality": "text",
+   "name": "GLM-4.7-FlashX",
+   "status": "current",
+   "pricing": {
+    "input": 0.07,
+    "cached_input": 0.01,
+    "output": 0.4
+   },
+   "context": 128000,
+   "capabilities": {
+    "tools": true,
+    "reasoning": false
+   }
+  },
+  {
+   "id": "glm-4.7-flash",
+   "provider": "zai",
+   "modality": "text",
+   "name": "GLM-4.7-Flash",
+   "status": "current",
+   "pricing": {
+    "input": 0,
+    "cached_input": 0,
+    "output": 0
+   },
+   "context": 128000,
+   "capabilities": {
+    "tools": true,
+    "reasoning": false
+   }
+  },
+  {
+   "id": "glm-4.6v",
+   "provider": "zai",
+   "modality": "text",
+   "name": "GLM-4.6V",
+   "status": "current",
+   "pricing": {
+    "input": 0.3,
+    "cached_input": 0.05,
+    "output": 0.9
+   },
+   "context": 128000,
+   "capabilities": {
+    "tools": true,
+    "vision": true,
+    "reasoning": false
+   }
+  },
+  {
+   "id": "qwen4-max",
+   "provider": "qwen",
+   "modality": "text",
+   "name": "Qwen4-Max",
+   "status": "current",
+   "pricing": {
+    "input": 1.5,
+    "output": 4.5
+   },
+   "context": 1000000,
+   "max_output": 131072,
+   "capabilities": {
+    "tools": true,
+    "vision": true,
+    "reasoning": true,
+    "efforts": [
+     "none",
+     "low",
+     "medium",
+     "high"
+    ],
+    "structured_output": true
+   }
+  },
+  {
+   "id": "qwen3.8-max",
+   "provider": "qwen",
+   "modality": "text",
+   "name": "Qwen3.8-Max",
+   "status": "current",
+   "pricing": {
+    "input": 2.0,
+    "output": 6.0
+   },
+   "context": 1000000,
+   "max_output": 131072,
+   "capabilities": {
+    "tools": true,
+    "vision": true,
+    "reasoning": true,
+    "efforts": [
+     "none",
+     "low",
+     "medium",
+     "high"
+    ]
+   },
+   "note": "legacy (previous generation; superseded by qwen4-max)"
+  },
+  {
+   "id": "qwen3.7-max",
+   "provider": "qwen",
+   "modality": "text",
+   "name": "Qwen3.7-Max",
+   "status": "current",
+   "pricing": {
+    "input": 2.5,
+    "output": 7.5
+   },
+   "context": 1000000,
+   "capabilities": {
+    "tools": true,
+    "vision": true,
+    "reasoning": true,
+    "efforts": [
+     "none",
+     "low",
+     "medium",
+     "high"
+    ]
+   },
+   "note": "legacy (previous generation; superseded by qwen4-max)"
+  },
+  {
+   "id": "qwen3.7-plus",
+   "provider": "qwen",
+   "modality": "text",
+   "name": "Qwen3.7-Plus",
+   "status": "current",
+   "pricing": {
+    "input": 0.276,
+    "output": 1.101,
+    "long_context": {
+     "input": 0.826,
+     "output": 3.301
+    }
+   },
+   "context": 1000000,
+   "max_output": 81920,
+   "capabilities": {
+    "tools": true,
+    "vision": true,
+    "reasoning": true,
+    "efforts": [
+     "none",
+     "low",
+     "medium",
+     "high"
+    ]
+   }
+  },
+  {
+   "id": "qwen3.8-flash",
+   "provider": "qwen",
+   "modality": "text",
+   "name": "Qwen3.8-Flash",
+   "status": "current",
+   "pricing": {
+    "input": 0.15,
+    "output": 0.47
+   },
+   "context": 1000000,
+   "max_output": 131072,
+   "capabilities": {
+    "tools": true,
+    "vision": true,
+    "reasoning": true,
+    "efforts": [
+     "none",
+     "low",
+     "medium",
+     "high"
+    ]
+   }
+  },
+  {
+   "id": "qwen3.7-flash",
+   "provider": "qwen",
+   "modality": "text",
+   "name": "Qwen3.7-Flash",
+   "status": "current",
+   "pricing": {
+    "input": 0.03,
+    "output": 0.13,
+    "long_context": {
+     "input": 0.2,
+     "output": 0.8
+    }
+   },
+   "context": 1000000,
+   "capabilities": {
+    "tools": true,
+    "reasoning": true,
+    "efforts": [
+     "none",
+     "low",
+     "medium",
+     "high"
+    ]
+   }
+  },
+  {
+   "id": "qwen3-vl-plus",
+   "provider": "qwen",
+   "modality": "text",
+   "name": "Qwen3-VL-Plus",
+   "status": "current",
+   "pricing": {
+    "input": 0.2,
+    "output": 1.6,
+    "long_context": {
+     "input": 0.6,
+     "output": 4.8
+    }
+   },
+   "context": 262144,
+   "capabilities": {
+    "tools": true,
+    "vision": true,
+    "reasoning": true,
+    "efforts": [
+     "none",
+     "low",
+     "medium",
+     "high"
+    ]
+   }
+  },
+  {
+   "id": "qwen3-coder-flash",
+   "provider": "qwen",
+   "modality": "text",
+   "name": "Qwen3-Coder-Flash",
+   "status": "current",
+   "pricing": {
+    "input": 0.3,
+    "output": 1.5,
+    "long_context": {
+     "input": 1.6,
+     "output": 9.6
+    }
+   },
+   "context": 1000000,
+   "capabilities": {
+    "tools": true,
+    "vision": false,
+    "reasoning": false
+   }
+  },
+  {
+   "id": "qwen3.5-plus",
+   "provider": "qwen",
+   "modality": "text",
+   "name": "Qwen3.5-Plus",
+   "status": "deprecated",
+   "shutdown": "2027-01-19",
+   "replacement": "qwen3.8-flash",
+   "pricing": null,
+   "context": 1000000,
+   "capabilities": {
+    "tools": true,
+    "vision": true,
+    "reasoning": true
+   },
+   "note": "EOM 2026-11-18, shuts down 2027-01-19 (UTC+8); official price omitted in 2026-12-05 check"
+  },
+  {
+   "id": "mistral-large-4-0",
+   "provider": "mistral",
+   "modality": "text",
+   "name": "Mistral Large 4",
+   "status": "current",
+   "aliases": [
+    "mistral-large-4",
+    "mistral-large-latest"
+   ],
+   "pricing": {
+    "input": 0.7,
+    "cached_input": 0.07,
+    "output": 2.1
+   },
+   "context": 1000000,
+   "capabilities": {
+    "tools": true,
+    "vision": true,
+    "reasoning": true,
+    "efforts": [
+     "none",
+     "low",
+     "medium",
+     "high"
+    ],
+    "structured_output": true
+   }
+  },
+  {
+   "id": "mistral-small-4-0-26-03",
+   "provider": "mistral",
+   "modality": "text",
+   "name": "Mistral Small 4",
+   "status": "current",
+   "aliases": [
+    "mistral-small-2603",
+    "mistral-small-latest"
+   ],
+   "pricing": {
+    "input": 0.15,
+    "output": 0.6
+   },
+   "context": 262144,
+   "capabilities": {
+    "tools": true,
+    "reasoning": true,
+    "efforts": [
+     "none",
+     "low",
+     "medium",
+     "high"
+    ],
+    "structured_output": true
+   }
+  },
+  {
+   "id": "ministral-14b-2512",
+   "provider": "mistral",
+   "modality": "text",
+   "name": "Ministral 3 (14B)",
+   "status": "current",
+   "pricing": {
+    "input": 0.2,
+    "output": 0.2
+   },
+   "context": 256000,
+   "capabilities": {
+    "tools": true,
+    "reasoning": false
+   }
+  },
+  {
+   "id": "ministral-8b-2512",
+   "provider": "mistral",
+   "modality": "text",
+   "name": "Ministral 3 (8B)",
+   "status": "current",
+   "pricing": {
+    "input": 0.15,
+    "output": 0.15
+   },
+   "context": 256000,
+   "capabilities": {
+    "tools": true,
+    "reasoning": false
+   }
+  },
+  {
+   "id": "ministral-3b-2512",
+   "provider": "mistral",
+   "modality": "text",
+   "name": "Ministral 3 (3B)",
+   "status": "current",
+   "pricing": {
+    "input": 0.1,
+    "output": 0.1
+   },
+   "context": 256000,
+   "capabilities": {
+    "tools": true,
+    "reasoning": false
+   }
+  },
+  {
+   "id": "mistral-medium-3-5",
+   "provider": "mistral",
+   "modality": "text",
+   "name": "Mistral Medium 3.5",
+   "status": "deprecated",
+   "shutdown": "2027-04-30",
+   "replacement": "mistral-large-4-0",
+   "aliases": [
+    "mistral-medium-latest"
+   ],
+   "pricing": {
+    "input": 1.5,
+    "output": 7.5,
+    "note": "third-party reference pricing"
+   },
+   "context": 262000,
+   "capabilities": {
+    "tools": true,
+    "reasoning": true,
+    "efforts": [
+     "none",
+     "low",
+     "medium",
+     "high"
+    ]
+   }
+  },
+  {
+   "id": "mistral-large-2512",
+   "provider": "mistral",
+   "modality": "text",
+   "name": "Mistral Large (2512)",
+   "status": "deprecated",
+   "shutdown": "2027-04-30",
+   "replacement": "mistral-large-4-0",
+   "pricing": null,
+   "context": 256000,
+   "capabilities": {
+    "tools": true,
+    "reasoning": false
+   },
+   "note": "deprecated 2026-10-31, shuts down 2027-04-30"
+  },
+  {
+   "id": "codestral-2508",
+   "provider": "mistral",
+   "modality": "text",
+   "name": "Codestral 25.08",
+   "status": "deprecated",
+   "shutdown": "2026-12-31",
+   "replacement": "mistral-large-4-0",
+   "aliases": [
+    "codestral-latest"
+   ],
+   "pricing": null,
+   "context": 128000,
+   "capabilities": {
+    "tools": true,
+    "vision": false,
+    "reasoning": false
+   },
+   "note": "deprecated 2026-11-30, shuts down 2026-12-31"
   }
  ]
 }

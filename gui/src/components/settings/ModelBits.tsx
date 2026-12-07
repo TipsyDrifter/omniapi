@@ -98,7 +98,7 @@ function Chooser({ modality, current, withTiers, data, settings, onChoose, pool,
               等級別名<small>跟著上面的表走</small>
             </div>
             {tierRows}
-            {rows.length && f.sort !== "vendor" ? (
+            {rows.length && !f.head(rows, 0) ? (
               <div className="pk-g">
                 模型<small>{f.sort === "popular" ? "照熱門排" : "照價格排"}</small>
               </div>

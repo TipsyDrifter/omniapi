@@ -94,7 +94,7 @@ function OutCard({ g, now }: { g: Generation; now: number }) {
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1600);
     } catch (e) {
-      setErr(`複製不了：${errMsg(e)}`);
+      setErr(`無法複製：${errMsg(e)}`);
     }
   };
 

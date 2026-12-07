@@ -57,6 +57,9 @@ class CodexHarness(HarnessAdapter):
             # `exec resume` has no -s flag but honours the config override.
             mode = "danger-full-access" if os.name == "nt" else "workspace-write"
             args += ["-c", f'sandbox_mode="{mode}"'] if resuming else ["-s", mode]
+        if spec.effort:
+            eff = "xhigh" if spec.effort == "max" else spec.effort
+            args += ["-c", f'model_reasoning_effort="{eff}"']
         args += ["-"]  # prompt from stdin (safe for quotes/newlines)
 
         env = clean_env()

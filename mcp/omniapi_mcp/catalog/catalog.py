@@ -69,6 +69,31 @@ REQUIRED_MODEL_FIELDS = ("id", "provider", "modality", "name", "status")
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
+def today_iso() -> str:
+    """Local calendar date as ``YYYY-MM-DD`` for shutdown comparisons."""
+    return time.strftime("%Y-%m-%d", time.localtime())
+
+
+def canonical_model_id(model_id: str) -> str:
+    """Normalised vendor-agnostic key for matching direct vs OpenRouter twins
+    (e.g. ``anthropic/claude-fable-5.2`` and ``claude-fable-5-2`` ->
+    ``claude-fable-5-2``; ``MiniMax-M4`` and ``minimax/minimax-m4`` ->
+    ``minimax-m4``)."""
+    s = (model_id or "").strip().lower().lstrip("~")
+    if "/" in s:
+        s = s.split("/", 1)[1]
+    if ":" in s:
+        s = s.split(":", 1)[0]
+    return s.replace(".", "-")
+
+
+def is_past_shutdown(shutdown: str | None, *, today: str | None = None) -> bool:
+    """True when ``shutdown`` is a valid ``YYYY-MM-DD`` date strictly before ``today``."""
+    if not shutdown or not _DATE_RE.match(str(shutdown)):
+        return False
+    return (today or today_iso()) > str(shutdown)
+
+
 def validate(raw: dict[str, Any]) -> list[str]:
     """Problems in a ``catalog.json`` document, one line each; empty when it
     is sound. Checked: every model has the required fields, a known modality,
@@ -220,6 +245,29 @@ class ModelEntry:
     #: listed by a live roster but left out of every listing, with why
     #: (``not_generation``: an OpenRouter video editor / upscaler / avatar)
     unlisted: str | None = None
+    #: original curated status from catalog.json so live discovery can restore
+    #: a model if the vendor postponed a past shutdown date
+    base_status: str | None = None
+    auto_retired: bool = False
+
+    def __post_init__(self) -> None:
+        if self.base_status is None:
+            self.base_status = self.status
+
+    def sync_shutdown_status(self, *, today: str | None = None) -> None:
+        """Auto-retire models past their ``shutdown`` date unless live discovery
+        explicitly confirms they are still online."""
+        base = self.base_status or self.status
+        if base in ("current", "deprecated") and is_past_shutdown(self.shutdown, today=today):
+            if self.online is True:
+                self.status = base
+                self.auto_retired = False
+            else:
+                self.status = "retired"
+                self.auto_retired = True
+        elif self.auto_retired:
+            self.status = base
+            self.auto_retired = False
 
     @property
     def via_openrouter_image(self) -> bool:
@@ -289,8 +337,12 @@ class ModelEntry:
             caps["tools"] = self.tools  # likewise: the GUI says when a model cannot generate in a chat
             caps["pdf"] = self.pdf  # 1.2-M5: a PDF goes as it is (else its text)
             caps["audio"] = self.audio  # 1.2-M5: audio goes as it is (else the owner is asked about transcribing)
+            caps["reasoning"] = bool(caps.get("reasoning"))
+            if caps["reasoning"] and not caps.get("efforts"):
+                caps["efforts"] = ["low", "medium", "high"]
         d = {
             "id": self.id,
+            "canonical_id": canonical_model_id(self.id),
             "provider": self.provider,
             "modality": self.modality,
             "name": self.name or self.discovered_name or self.id,
@@ -333,13 +385,18 @@ class ModelCatalog:
     """Curated + discovered model catalog. One instance per process."""
 
     def __init__(self, path: Path | None = None):
-        self.path = path or Path(__file__).with_name("catalog.json")
+        self._custom_path = path is not None
+        self.bundled_path = path or Path(__file__).with_name("catalog.json")
+        self.path = self.bundled_path
+        self.source: str = "bundled"
         self._raw: dict[str, Any] = {}
         #: (provider, id); an OpenRouter image model is (provider, id, "image") — the
         #: same id can also be an OpenRouter chat model (google/gemini-3.1-flash-image)
         self._entries: dict[tuple[str, ...], ModelEntry] = {}
         self._alias_index: dict[str, str] = {}  # alias/tier -> canonical id
         self._discovery: dict[str, DiscoveryResult] = {}
+        self._models_dev: Any = None
+        self._remote_status: Any = None
         #: catalog providers whose key is set and switched on (1.4-M2): an OpenRouter
         #: image model of such a vendor is a duplicate and is not listed
         self._direct: set[str] = set()
@@ -352,11 +409,30 @@ class ModelCatalog:
         self.load()
 
     # ------------------------------------------------------------ loading
-    def load(self) -> None:
+    def load(self, *, today: str | None = None) -> None:
         """Read ``catalog.json`` and check it (:func:`validate`). A problem is
         logged as an error, not raised: a wrong row must not keep the service
         from starting. ``tests/unit/test_modalities.py`` fails on any."""
-        self._raw = json.loads(self.path.read_text(encoding="utf-8"))
+        target = self.bundled_path
+        source = "bundled"
+        if not self._custom_path:
+            from . import models_dev as _mdev
+            from .remote import select_catalog_path
+
+            target, source = select_catalog_path(self.bundled_path)
+            if self._models_dev is None:
+                self._models_dev = _mdev.load_cached()
+        try:
+            self._raw = json.loads(target.read_text(encoding="utf-8"))
+            self.path = target
+            self.source = source
+        except (OSError, ValueError):
+            if target != self.bundled_path:
+                self._raw = json.loads(self.bundled_path.read_text(encoding="utf-8"))
+                self.path = self.bundled_path
+                self.source = "bundled"
+            else:
+                raise
         self.problems = validate(self._raw)
         curated: dict[str, set[str]] = {}
         for m in self._raw.get("models") or []:
@@ -370,12 +446,14 @@ class ModelCatalog:
         for m in self._raw.get("models", []):
             if not all(m.get(k) for k in ("id", "provider", "modality")):
                 continue  # reported above; a row without them cannot be keyed
+            st = m.get("status", "current")
             entry = ModelEntry(
                 id=m["id"],
                 provider=m["provider"],
                 modality=m["modality"],
                 name=m.get("name", ""),
-                status=m.get("status", "current"),
+                status=st,
+                base_status=st,
                 shutdown=m.get("shutdown"),
                 replacement=m.get("replacement"),
                 pricing=m.get("pricing"),
@@ -391,12 +469,54 @@ class ModelCatalog:
                     "harness"
                 ),
             )
+            entry.sync_shutdown_status(today=today)
             self._entries[(entry.provider, entry.id)] = entry
             for a in entry.aliases:
                 self._alias_index[a] = entry.id
-        for tier, target in self.tiers.items():
-            self._alias_index[tier] = target
+        for tier, target_id in self.tiers.items():
+            self._alias_index[tier] = target_id
+        self._apply_models_dev()
         self.loaded_at = time.time()
+
+    def _enrich_entry_from_models_dev(self, entry: ModelEntry) -> bool:
+        """Fill missing pricing/context/capabilities on a direct text model from
+        cached ``models.dev`` metadata without overwriting curated values."""
+        from . import models_dev as _mdev
+
+        snap = self._models_dev
+        if snap is None or entry.modality != "text" or entry.provider not in _mdev.DIRECT_PROVIDERS:
+            return False
+        item = snap.lookup(entry.provider, entry.id)
+        if not item:
+            return False
+        fields = _mdev.extract_fields(item)
+        changed = False
+        if entry.pricing is None and "pricing" in fields:
+            entry.pricing = dict(fields["pricing"])
+            changed = True
+        if entry.context is None and "context" in fields:
+            entry.context = fields["context"]
+            changed = True
+        if entry.max_output is None and "max_output" in fields:
+            entry.max_output = fields["max_output"]
+            changed = True
+        if (not entry.name or entry.name == entry.id) and "name" in fields:
+            entry.name = fields["name"]
+            changed = True
+        for k, v in (fields.get("capabilities") or {}).items():
+            if k not in entry.capabilities:
+                entry.capabilities[k] = v
+                changed = True
+        return changed
+
+    def _apply_models_dev(self) -> int:
+        if self._models_dev is None:
+            return 0
+        n = 0
+        for entry in self._entries.values():
+            if self._enrich_entry_from_models_dev(entry):
+                n += 1
+        return n
 
     def set_tier_overrides(self, overrides: dict[str, str] | None) -> dict[str, str]:
         """Lay the owner's tier choices over ``catalog.json`` (the file is never
@@ -576,6 +696,12 @@ class ModelCatalog:
             default_base = {
                 "openai": "https://api.openai.com/v1",
                 "deepseek": "https://api.deepseek.com",
+                "xai": "https://api.x.ai/v1",
+                "minimax": "https://api.minimax.io/v1",
+                "moonshot": "https://api.moonshot.ai/v1",
+                "zai": "https://api.z.ai/api/paas/v4",
+                "qwen": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+                "mistral": "https://api.mistral.ai/v1",
                 "openrouter": "https://openrouter.ai/api/v1",
             }.get(provider, "")
             return lambda: fetch_openai_compatible(base or default_base, key)
@@ -601,6 +727,8 @@ class ModelCatalog:
         """
         from ..devmode import dev_enabled, offline
         from . import health
+        from . import models_dev as _mdev
+        from . import remote as _remote
 
         self.set_direct_providers(settings)
         if offline():
@@ -637,11 +765,52 @@ class ModelCatalog:
             if videos:
                 # 1.4-M3: likewise public, likewise only listed for someone with the key
                 jobs[OR_VIDEOS] = discover(OR_VIDEOS, videos, force=force)
-        if not jobs:
+
+        extra_tasks: dict[str, Any] = {}
+        if wanted is None:
+            if not self._custom_path:
+                extra_tasks["remote"] = _remote.refresh(
+                    bundled_catalog=self.bundled_path,
+                    bundled_popularity=popularity.bundled_path,
+                    force=force,
+                )
+            extra_tasks["models_dev"] = _mdev.refresh(force=force)
+
+        if not jobs and not extra_tasks:
             return {}
-        results = await asyncio.gather(*jobs.values(), return_exceptions=True)
+
+        all_names = [*jobs.keys(), *extra_tasks.keys()]
+        all_results = await asyncio.gather(*jobs.values(), *extra_tasks.values(), return_exceptions=True)
+        provider_results = dict(zip(jobs.keys(), all_results[: len(jobs)]))
+        extra_results = dict(zip(extra_tasks.keys(), all_results[len(jobs) :]))
+
         async with self._lock:
-            for provider, res in zip(jobs, results):
+            remote_res = extra_results.get("remote")
+            if isinstance(remote_res, Exception):
+                logger.warning("Remote catalog refresh crashed: %s", remote_res)
+            elif remote_res is not None:
+                self._remote_status = remote_res
+                if remote_res.popularity_changed:
+                    popularity.load()
+                if remote_res.catalog_changed:
+                    prior_discovery = dict(self._discovery)
+                    self.load()
+                    for prev_p, prev_res in prior_discovery.items():
+                        if prev_p not in provider_results:
+                            if prev_p == OR_IMAGES:
+                                self._merge_images(prev_res)
+                            elif prev_p == OR_VIDEOS:
+                                self._merge_videos(prev_res)
+                            else:
+                                self._merge(prev_p, prev_res)
+
+            mdev_res = extra_results.get("models_dev")
+            if isinstance(mdev_res, Exception):
+                logger.warning("models.dev refresh crashed: %s", mdev_res)
+            elif mdev_res is not None:
+                self._models_dev = mdev_res
+
+            for provider, res in provider_results.items():
                 if isinstance(res, Exception):
                     logger.warning("Discovery task for %s crashed: %s", provider, res)
                     continue
@@ -652,7 +821,10 @@ class ModelCatalog:
                     self._merge_videos(res)
                 else:
                     self._merge(provider, res)
-        for provider, res in zip(jobs, results):
+
+            self._apply_models_dev()
+
+        for provider, res in provider_results.items():
             if not isinstance(res, Exception) and provider in keys:
                 await asyncio.to_thread(self._record_health, provider, keys[provider], res)
         return dict(self._discovery)
@@ -782,6 +954,7 @@ class ModelCatalog:
             if entry.modality not in covered:
                 continue  # listing endpoint does not cover this modality
             entry.online = mid in online
+            entry.sync_shutdown_status()
         for dm in res.models:
             if dm.id in seen:
                 e = self._entries[(provider, dm.id)]
@@ -821,7 +994,7 @@ class ModelCatalog:
             for cap, mod in (("files", "file"), ("audio_input", "audio")):
                 if (v := discovered_input(dm.extra, mod)) is not None:
                     caps[cap] = v
-            self._entries[(provider, dm.id)] = ModelEntry(
+            new_entry = ModelEntry(
                 id=dm.id,
                 provider=provider,
                 modality=modality,
@@ -836,6 +1009,8 @@ class ModelCatalog:
                 discovered_name=dm.display_name,
                 snapshot=bool((_DATED_RE if "/" in dm.id else _SNAPSHOT_RE).search(dm.id)),
             )
+            self._enrich_entry_from_models_dev(new_entry)
+            self._entries[(provider, dm.id)] = new_entry
 
     def discovery_status(self) -> dict[str, dict[str, Any]]:
         out = {}
@@ -904,6 +1079,25 @@ class ModelCatalog:
             return None
         return round(float(price) * float(seconds) / 60, 6)
 
+    def catalog_meta(self) -> dict[str, Any]:
+        from . import remote as _remote
+
+        meta = _remote.read_meta() if not self._custom_path else {}
+        rstat = self._remote_status
+        checked_at = rstat.checked_at if rstat is not None else meta.get("checked_at")
+        remote_err = rstat.error if rstat is not None else meta.get("error")
+        mdev = self._models_dev
+        return {
+            "source": self.source,
+            "updated": self._raw.get("updated"),
+            "popularity_source": popularity.source,
+            "popularity_updated": popularity.doc.get("fetched_at") or popularity.doc.get("updated"),
+            "remote_checked_at": checked_at or None,
+            "remote_error": remote_err or None,
+            "models_dev_count": mdev.count() if mdev is not None else 0,
+            "models_dev_fetched_at": (mdev.fetched_at or None) if mdev is not None else None,
+        }
+
     # ------------------------------------------------------------ export
     def snapshot(
         self, *, include_retired: bool = False, modality: str | None = None
@@ -915,11 +1109,13 @@ class ModelCatalog:
             by_modality.setdefault(e.modality, []).append(e.to_dict())
         return {
             "updated": self._raw.get("updated"),
+            "catalog_meta": self.catalog_meta(),
             "tiers": self.tiers,
             "providers": self.providers,
             "discovery": self.discovery_status(),
             "models": by_modality,
             "counts": {k: len(v) for k, v in by_modality.items()},
+            "leaderboards": popularity.full_boards(),
         }
 
 

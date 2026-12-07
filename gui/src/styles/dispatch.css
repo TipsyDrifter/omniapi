@@ -118,6 +118,9 @@ a.stamp-btn { display: inline-block; }
 .dp-chosen .lbl { font-size: var(--fs-m10); color: var(--ink-70); }
 .dp-chosen .code { font-size: var(--fs-xs); }
 .dp-chosen .k { color: var(--ink-70); }
+.dp-effort { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--ink-25); }
+.dp-effort .lbl { font-size: var(--fs-m10); color: var(--ink-70); }
+.dp-eff-note { font-family: var(--font-sans); font-size: var(--fs-m11); color: var(--ink-70); }
 
 /* 重播時模型區停用：只調字色與框線，不降透明度（THEME §6.7） */
 .dp-off .dp-tiers button, .dp-off .dp-tiers button .code, .dp-off .dp-mrow .code, .dp-off .dp-mrow .dp-price, .dp-off .dp-chk { color: var(--ink-70); }
@@ -208,4 +211,5 @@ a.stamp-btn { display: inline-block; }
   color: var(--ink-70); border: 1px solid var(--ink-45); padding: 0 4px;
 }
 .aa-badge.aa-top { color: var(--ink); border-color: var(--ink); }
+.aa-badge.aa-pareto { font-family: var(--font-label); font-weight: 700; color: var(--ink); border-color: var(--ink); background: var(--paper-deep); }
 .mr-id .mf-id .code { font-size: var(--fs-s); font-weight: 500; }

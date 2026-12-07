@@ -339,9 +339,27 @@ tr.detail td { padding: 0; border-bottom: 2px solid var(--ink); }
 .split::before, .split::after { content: ""; flex: 1; border-top: 2px dashed var(--ink); }
 .foot-note { font-family: var(--font-sans); font-size: var(--fs-m11); color: var(--ink-70); line-height: 1.6; }
 
-/* ============ 費用頁（/costs）：兩本帳並排＋日／模型分布 ============ */
+/* ============ 費用頁（/costs）：兩本帳並排＋分段子視圖（Agent／模態／模型／日期）＋彈性日期區間 ============ */
+.costs-head { flex-wrap: wrap; row-gap: 10px; }
+.costs-range { margin-left: auto; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.costs-range .sim { flex-wrap: wrap; }
+.costs-custom { display: inline-flex; align-items: center; gap: 6px; font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--ink-70); }
+.costs-custom .dp-in { width: 136px; padding: 3px 7px; font-family: var(--font-mono); font-size: var(--fs-xs); }
 .costs-page { display: grid; grid-template-columns: 1fr 1fr; column-gap: 40px; padding-top: 22px; padding-bottom: 40px; }
 .costs-page .costs { position: static; }
+.ledger-tabs { display: inline-flex; border: 1.5px solid var(--ink); }
+.ledger-tabs button {
+  font-family: var(--font-label); font-weight: 700; font-size: var(--fs-xs); color: var(--ink-70);
+  padding: 2px 10px 1px; border-right: 1px solid var(--ink-25); background: var(--paper);
+}
+.ledger-tabs button:last-child { border-right: 0; }
+.ledger-tabs button:hover:not([aria-pressed="true"]) { color: var(--ink); background: var(--paper-deep); }
+.ledger-tabs button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+.ledger-subcnt { margin-left: auto; font-family: var(--font-mono); font-size: var(--fs-m11); color: var(--ink-70); font-variant-numeric: tabular-nums; }
+.ledger-modchips { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 2px; }
+.ledger-modchips .wk-chip { font-size: var(--fs-m11); padding: 1px 8px 0; }
+.brk li.clickable { cursor: pointer; }
+.brk li.clickable:hover { background: var(--paper-deep); }
 .dayrows { margin: 10px 0 0; padding: 0; list-style: none; }
 .dayrows li { display: grid; grid-template-columns: 90px 1fr 74px; gap: 10px; align-items: center; padding: 3px 0; border-top: 1px dashed var(--ink-25); font-size: var(--fs-xs); }
 .dayrows .bar { height: 9px; background: var(--paper-deep); position: relative; }
@@ -372,7 +390,7 @@ tr.detail td { padding: 0; border-bottom: 2px solid var(--ink); }
 /* ============ 歷史表／兩本帳補充（M4 history + ledger 元件） ============ */
 table.runs tr.empty td { padding: 18px 8px; text-align: center; border-bottom: 1px dashed var(--ink-25); }
 .costs-page .full { grid-column: 1 / -1; }
-.ledger .lh.sub { margin-top: 16px; }
+.ledger .lh.sub { margin-top: 14px; padding-top: 10px; border-top: 1px dashed var(--ink-25); align-items: center; flex-wrap: wrap; row-gap: 6px; }
 .dayrows .v { font-family: var(--font-mono); font-size: var(--fs-m11); text-align: right; font-variant-numeric: tabular-nums; }
 .dayrows .v small { display: block; font-size: var(--fs-m10); color: var(--ink-70); }
 .dayrows li > .n { font-family: var(--font-mono); font-size: var(--fs-m11); }
@@ -386,7 +404,8 @@ table.runs tr.empty td { padding: 18px 8px; text-align: center; border-bottom: 1
 .idle .meta dt { opacity: 1; }
 .idle .meta dd { color: var(--ink); }
 
-/* 未知 harness（含開發用的重播）的票券是墨底紙字：事件條若仍用墨色會整條看不見，改跟票面字色走 */
-.ticket.h-unknown .bars i.on, .tk.h-unknown .bars i.on { background: currentColor; }
-.ticket.h-unknown .bars i:not(.on) { background: currentColor; opacity: 0.3; }
-.ticket.h-unknown .bars i.t-session_start, .ticket.h-unknown .bars i.t-result { background: transparent; box-shadow: inset 0 0 0 1.5px currentColor; }
+/* 孔版油墨票券（含深色暗室孔版與藍色 Codex 票）上的事件條：跟著票面字色 currentColor 走，確保深淺底都清晰 */
+.ticket .bars i.on, .tk .bars i.on { background: currentColor; opacity: 0.92; }
+.ticket .bars i:not(.on), .tk .bars i:not(.on) { background: currentColor; opacity: 0.28; }
+.ticket .bars i.t-session_start, .ticket .bars i.t-result,
+.tk .bars i.t-session_start, .tk .bars i.t-result { background: transparent; opacity: 0.9; box-shadow: inset 0 0 0 1.5px currentColor; }
