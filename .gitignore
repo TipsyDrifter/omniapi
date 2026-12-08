@@ -6,6 +6,7 @@
 *-service-account.json
 service-account-*.json
 worker/wrangler.toml
+worker/.wrangler/
 
 # --- python ---
 __pycache__/

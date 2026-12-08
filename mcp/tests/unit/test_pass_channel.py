@@ -261,3 +261,13 @@ async def test_pass_synthetic_image_params_contract(tmp_path, monkeypatch):
     assert isinstance(ip["qualities"], list)
     assert isinstance(ip["aspect_ratios"], list)
     assert isinstance(ip["output_formats"], list)
+
+
+def test_pass_legacy_placeholder_base_url_migrates_to_default():
+    from omniapi_mcp.config.settings import DEFAULT_PASS_BASE_URL, PassSettings
+
+    assert DEFAULT_PASS_BASE_URL == "https://omniapi-pass.tipsydrifter.workers.dev/v1"
+    migrated = PassSettings(base_url="https://pass.omniapi.example/v1/")
+    assert migrated.base_url == DEFAULT_PASS_BASE_URL
+    custom = PassSettings(base_url="https://my-custom-pass.example.org/v1/")
+    assert custom.base_url == "https://my-custom-pass.example.org/v1"

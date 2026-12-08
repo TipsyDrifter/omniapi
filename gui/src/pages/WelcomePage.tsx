@@ -377,7 +377,7 @@ export default function WelcomePage() {
                       type="url"
                       value={passUrl}
                       onChange={(e) => setPassUrl(e.target.value)}
-                      placeholder={settings?.pass?.default_base_url || "https://pass.omniapi.example/v1"}
+                      placeholder={settings?.pass?.default_base_url || "https://omniapi-pass.tipsydrifter.workers.dev/v1"}
                       spellCheck={false}
                     />
                   </div>

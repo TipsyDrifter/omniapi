@@ -594,7 +594,8 @@ class MusicSettings(BaseModel):
     )
 
 
-DEFAULT_PASS_BASE_URL = "https://pass.omniapi.example/v1"
+DEFAULT_PASS_BASE_URL = "https://omniapi-pass.tipsydrifter.workers.dev/v1"
+_LEGACY_PLACEHOLDER_PASS_BASE_URLS = frozenset({"https://pass.omniapi.example/v1"})
 
 
 class PassSettings(BaseModel):
@@ -628,7 +629,10 @@ class PassSettings(BaseModel):
             return DEFAULT_PASS_BASE_URL
         if not v.startswith(("http://", "https://")):
             raise ValueError("Pass base URL must start with http:// or https://")
-        return v.rstrip("/")
+        cleaned = v.rstrip("/")
+        if cleaned in _LEGACY_PLACEHOLDER_PASS_BASE_URLS:
+            return DEFAULT_PASS_BASE_URL
+        return cleaned
 
 
 class ServerSettings(BaseModel):

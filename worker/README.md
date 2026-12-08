@@ -43,10 +43,12 @@ node scripts/pass-admin.mjs create --budget 2 --label "小明試玩" --days 30
 # 若要特別替某位朋友解鎖短影片
 node scripts/pass-admin.mjs create --budget 5 --label "影片測試" --days 14 --allow-video
 
-# 查詢餘額、加額或停用
+# 列出、查詢餘額、加額、停用或刪除
+node scripts/pass-admin.mjs list
 node scripts/pass-admin.mjs inspect OMNI-XXXX-XXXX
 node scripts/pass-admin.mjs topup OMNI-XXXX-XXXX --add 2
 node scripts/pass-admin.mjs revoke OMNI-XXXX-XXXX
+node scripts/pass-admin.mjs delete OMNI-XXXX-XXXX
 ```
 
 ## 本機單元測試
