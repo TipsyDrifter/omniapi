@@ -1,8 +1,8 @@
 # OmniAPI MCP Server
 
-> **This file is the MCP tool reference.** OmniAPI is more than the MCP server: a local daemon with a web GUI (live board of agent runs, dispatch, chat, generation, works wall, cost ledgers, model catalog, settings) and the `omni` CLI, installable as a Windows desktop app or from a zip. For what it is, how to install it and how to use the GUI, start with the [root README](../README.md) and the [user guide](../USER_GUIDE.md).
+> **This file is the MCP tool reference.** OmniAPI is more than the MCP server: a local daemon with a web GUI (centered Home desk, symmetric Dispatch and Chat workspaces with collapsible sidebars, focused generation counter, works wall, cost ledgers, model catalog, settings) and the `omni` CLI, installable as a Windows desktop app or from a zip. For what it is, how to install it and how to use the GUI, start with the [root README](../README.md) and the [user guide](../USER_GUIDE.md).
 
-**One local MCP server for image, speech, music, transcription, short video, text/chat, and headless agent dispatch — across OpenAI, Anthropic, Google Gemini, DeepSeek, OpenRouter, ElevenLabs, and Suno.**
+**One local MCP server for image, speech, music, transcription, short video, text/chat, and headless agent dispatch — across 13 direct providers (OpenAI, Anthropic, Google Gemini, DeepSeek, xAI, MiniMax, Moonshot, Z.ai, Qwen, Mistral, OpenRouter, ElevenLabs, kie.ai/Suno) and 7 official agent harnesses.**
 
 Connect Antigravity, Claude Code, Cursor, Windsurf, Codex CLI, Gemini CLI, VS Code, or Claude Desktop to `http://127.0.0.1:7788/mcp` (or auto-wire them in one click from `/settings` or `uv run omni mcp-config --apply --client all`). Every call shares the same local SQLite store, Works wall (`/works`), and cost ledgers (`/costs`) as the desktop/web GUI and `omni` CLI.
 
@@ -139,7 +139,7 @@ omni chat "…" --json                                      # final JSON only (f
 
 ### Agent runs
 
-Hand a task to a headless coding agent. The vendor's own harness is used, chosen by the model's provider: Claude Code for Anthropic-compatible models (Claude, DeepSeek, OpenRouter), Codex CLI for OpenAI, Gemini CLI for Google. The matching CLI must be installed and logged in. Runs appear on the GUI board and under `/runs/<run_id>`, where they can also be followed up or cancelled.
+Hand a task to an official headless coding agent. The vendor's own harness is chosen by the model's provider with smart Claude Code fallback where supported: Claude Code (`claude`) for Anthropic, DeepSeek, MiniMax, Z.ai and OpenRouter; Codex CLI (`codex`) for OpenAI; Gemini CLI (`gemini`) for Google; Qwen Code (`qwen`, falling back to `claude` via DashScope's official Anthropic endpoint) for Qwen; Kimi Code (`kimi`, falling back to `claude`) for Moonshot; Mistral Vibe (`vibe`) for Mistral; and Grok Build (`grok`) for xAI. Runs appear in the GUI Dispatch workspace (`/dispatch` and `/runs/<run_id>`), where they can also be followed up or cancelled.
 
 > An agent run edits files and runs commands in the working directory you give it, and it costs money. Only dispatch when the user asked for it.
 
@@ -153,7 +153,7 @@ Start a run. Returns a `run_id` immediately; the agent keeps working in the back
 - `title`: short title for the board (defaults to the first 40 characters of the task)
 - `yolo` (default `false`): skip every permission prompt. The default lets the agent edit files and use Bash / web fetch / search without asking
 - `search` (default `true`): attach web-search MCP servers (Claude Code harness only)
-- `harness`: force `claude` / `codex` / `gemini` instead of routing by model
+- `harness`: force `claude` / `codex` / `gemini` / `qwen` / `kimi` / `vibe` / `grok` instead of routing automatically
 - `max_turns`: cap the number of agentic turns
 - `resume_run_id`: continue an earlier run's session; `task` becomes the follow-up
 - `dispatcher`: who dispatched it (shown on the board)
@@ -312,6 +312,16 @@ Other settings you may want:
 **Running outside the repo.** When the package has no `pyproject.toml` beside it (a copied or packaged install), the background daemon works in the data home and, unless `STORAGE__BASE_PATH` is set, saves works to `Documents\OmniAPI`. `omni stop` asks the daemon to shut down cleanly (`POST /api/shutdown`) and only kills it when it has not exited after 15 seconds.
 
 ## Version History
+
+### v1.6.0 — Symmetric workspaces, dual-layer model cards, 7 official harnesses & universal Pass gateway
+- **Centered Home desk & symmetric Dispatch / Chat workspaces.** `/` is now a clean centered prompt desk switching between Chat and Dispatch on one card; `/dispatch` (`/runs/:id`) and `/chat` (`/chat/:id`) share an identical layout with resizable and `Ctrl+B` collapsible sidebars, paper-backed horizontal job stubs, monochrome history with short project tags, and theme-native live indicators.
+- **Unified dual-layer model cards, channel switch & synced favorites.** Clean human model names on the primary line and `Channel · model-id` on the subtitle (filtering `:batch` variants by default), inline provider channel switcher when multiple providers serve the same model, `★` favorites synced via `settings.json`, and 8–10 row pickers.
+- **7 official agent harnesses + smart Claude Code fallback.** Added `Qwen Code CLI` (`qwen`), `Kimi Code CLI` (`kimi`), `Mistral Vibe CLI` (`vibe`), and `Grok Build CLI` (`grok`), plus Alibaba DashScope's `/apps/anthropic` endpoint so Qwen and Moonshot seamlessly fall back to local `Claude Code` when their dedicated CLI is not installed, alongside one-click inline CLI installation.
+- **Universal OmniAPI Pass gateway (Manifest v2).** Decoupled Pass from OpenRouter assumptions: `/v1/status` dynamically declares unlocked capabilities across all six modalities plus `dispatch` and covered upstream providers, fixing Pass-only manual model selection and adding speech, transcription, music, and CLI credential-injection slots.
+- **Focused Make outbox, unified 3-column tools & MCP hub, and cleaner Models catalog.**
+
+### v1.5.0 / v1.5.1 — Dual-axis appearance, 13 direct providers, multi-client MCP hub & OmniAPI Pass
+- Added three independent design languages (`孔版印務` / `京・霜月` / `現代素箋`) × light/dark/system appearance, 6 new direct text providers (xAI, MiniMax, Moonshot, Z.ai, Qwen, Mistral — 13 total), full `complete_text` call inspector drawer, remote catalog & `models.dev` live pricing updates, one-click portable `ffmpeg` & CLI installer, 7-client MCP auto-wiring, and the Cloudflare Worker `worker/` Pass relay.
 
 ### v1.4.0 — Video, and OpenRouter's image models 🎬
 - **New modality: video.** `generate_video` makes short clips through OpenRouter's video models — text-to-video, or from a first frame (and a last frame where the model takes one). Options follow each model's `video_params`. A per-video estimate limit (default $1, settings `video.mcp_max_usd` / `video.mcp_unlimited`) keeps MCP callers from sending expensive or unpriceable videos without `max_cost_usd`. Long waits return a `video_<id>` ticket that survives a service restart; the remote job is resumed after a restart. The GUI has a video tab with a confirmation sheet before every send, waiting tickets, a player and video cards on the works wall.

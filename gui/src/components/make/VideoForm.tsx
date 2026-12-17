@@ -6,13 +6,16 @@ import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, typ
 import { api } from "@/api/client";
 import type { GenModel, VideoKindExtras } from "@/api/types";
 import { Field } from "@/components/dispatch";
-import { ModelFilterBar, RankBadge, VendorHead, useModelFilter, type CapFilter } from "@/components/ModelFilterBar";
+import { ChannelSwitch, FavoriteStar, ModelCard } from "@/components/ModelCard";
+import { ModelFilterBar, VendorHead, useModelFilter, type CapFilter } from "@/components/ModelFilterBar";
 import { SendKeyHint } from "@/components/SendKeyMenu";
 import Sheet from "@/components/Sheet";
+import { cleanModelName } from "@/lib/modelDisplay";
 import { useTier, useTouch } from "@/lib/rwd";
 import { sendKeyName, useSendKey } from "@/lib/sendKey";
 import { daysLeft } from "@/lib/catalog";
 import { setDraft, useMake } from "@/store/make";
+import { recordRecentModel } from "@/store/settings";
 import { Glyph, ImagePicker, Knob, Seg, artName, rowLabel, sameNames, sendKeys, viaText, useEstimate, useFileDrop, useUploader, type FormProps } from "./bits";
 import { effModel, msShort, type PickedSource, type VideoDraft } from "./draft";
 import { Caps } from "./VideoCaps";
@@ -355,13 +358,8 @@ const goneNote = (m: GenModel): string | null => {
   return null;
 };
 
-/** 不經 OpenRouter、直連原廠的影片模型標的廠名 */
-const DIRECT_LABEL: Record<string, string> = { google: "Google" };
-
-/** 一列的無障礙名稱（同生成頁其他表單 bits.genRowLabel）：模型名（同名的帶上走哪條路：Gemini Omni 直連／經 OpenRouter）
-   ＋狀態（下架日、送不出的原因）。不給的話，有些讀法會拿 title（目錄的英文備註）當名字；備註仍留在 title，當補充說明 */
 function videoRowLabel(m: GenModel, why: string | null, dup: Set<string>): string {
-  const name = m.name ?? m.id;
+  const name = cleanModelName(m.name, m.id);
   const st = vstate(m);
   const sun = st === "sunset" ? (m.shutdown ? `${m.shutdown} 下架` : "即將下架") : null;
   return rowLabel(dup.has(name) ? `${name}（${viaText(m.provider)}）` : name, [sun, why]);
@@ -377,23 +375,40 @@ const byPrice = (a: GenModel, b: GenModel) => modelRank(a) - modelRank(b);
 const retired = (m: GenModel) => vstate(m) === "retired";
 const videoUsable = (m: GenModel) => { const st = vstate(m); return st !== "retired" && st !== "off"; };
 const videoPriceKey = (m: GenModel) => perSecondSpan(m)?.low ?? null;
-const videoHay = (m: GenModel) => `${m.id} ${m.name ?? ""} ${m.vendor_label ?? ""} ${m.vendor ?? ""}`.toLowerCase();
+const videoHay = (m: GenModel) => `${m.id} ${m.name ?? ""} ${cleanModelName(m.name, m.id)} ${m.vendor_label ?? ""} ${m.vendor ?? ""}`.toLowerCase();
+const videoPriceShort = (m: GenModel) => {
+  const s = perSecondSpan(m);
+  if (!s) return tokenPriced(m) ? "依用量" : null;
+  return `${perTxt(s.low)}${s.high !== s.low ? "起" : ""}/秒`;
+};
 
 function VideoModels({ models, sel, onSel, loading, error, unlisted, onCompare }: { models: GenModel[]; sel: string | null; onSel: (id: string) => void; loading: boolean; error: string | null; unlisted: VideoKindExtras["unlisted"]; onCompare: () => void }) {
-  // 篩選列同新對話頁（components/ModelFilterBar）：預設熱門序（文生影片、圖生影片兩張榜取好的那個）；原廠已關閉的一律墊底
+  // 篩選列：雙層名片＋★最愛＋旁路通道切換＋原廠已關閉墊底
   const f = useModelFilter(models, { caps: VIDEO_CAPS, usable: videoUsable, keep: sel, baseOrder: byPrice, sink: retired, priceKey: videoPriceKey, haystack: videoHay });
   const rows = f.shown;
   const listRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const l = listRef.current;
     const on = l?.querySelector<HTMLElement>("[aria-selected=true]");
-    if (l && on) l.scrollTop = Math.max(0, l.scrollTop + on.getBoundingClientRect().top - l.getBoundingClientRect().top - 8);
+    if (!l || !on) return;
+    const lr = l.getBoundingClientRect();
+    const or = on.getBoundingClientRect();
+    const stickyPad = 34;
+    if (or.top < lr.top + stickyPad || or.bottom > lr.bottom) {
+      l.scrollTop = Math.max(0, l.scrollTop + or.top - lr.top - stickyPad);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [models.length]);
   const usable = models.filter((m) => m.available).length;
   const dupNames = useMemo(() => sameNames(models), [models]);
   const cur = models.find((m) => m.id === sel) ?? null;
   const sun = cur && vstate(cur) === "sunset" ? cur : null;
+  const choose = (m: GenModel) => {
+    const st = vstate(m);
+    if (st === "retired" || st === "off") return;
+    void recordRecentModel(m);
+    onSel(m.id);
+  };
   return (
     <Field lbl="Model" zh="模型" aside={models.length ? `${rows.length} 個${f.filtered ? "（篩過）" : ""} · 可用 ${usable} · 價格取自 OpenRouter 名單${models.some((m) => m.provider !== "openrouter") ? "與原廠定價頁" : ""}` : null}>
       {error ? (
@@ -420,27 +435,44 @@ function VideoModels({ models, sel, onSel, loading, error, unlisted, onCompare }
           const dead = st === "retired" || st === "off";
           const vp = vparams(m);
           const why = goneNote(m);
+          const channels = !f.all ? f.usableChannelsOf(m) : [];
+          const title = cleanModelName(m.name, m.id);
           return (
-            <Fragment key={m.id}>
-            {head ? <VendorHead label={head.label} count={head.count} /> : null}
-            <button type="button" role="option" className={`mk-mrow vd-mrow${dead ? " gone" : ""}`} aria-selected={m.id === sel} disabled={dead} onClick={() => onSel(m.id)} aria-label={videoRowLabel(m, why, dupNames)} title={m.note ?? m.name ?? m.id} data-model={m.id}>
-              <span className="mf-id">
-                <span className="code">{m.id}</span>
-                <RankBadge m={m} />
-              </span>
-              <PriceCell m={m} />
-              <span className="mk-prov">
-                {m.name ?? ""}
-                {m.vendor_label ? ` · ${m.vendor_label}` : m.provider !== "openrouter" ? ` · ${DIRECT_LABEL[m.provider] ?? m.provider} 直連` : ""}
-                {st === "sunset" ? <span className="dp-tag vd-sun">{m.shutdown ? `${m.shutdown} 下架` : "即將下架"}</span> : null}
-              </span>
-              <span className="vd-caps">
-                <span>{durTxt(vp)}</span>
-                <span>{resTxt(vp)}</span>
-                <Caps m={m} />
-              </span>
-              {why ? <span className="mk-why">{why}</span> : null}
-            </button>
+            <Fragment key={`${m.provider}/${m.id}`}>
+              {head ? <VendorHead label={head.label} count={head.count} /> : null}
+              <div
+                role="option"
+                className={`mk-mrow vd-mrow mc-row${dead ? " gone is-disabled" : ""}`}
+                aria-selected={m.id === sel}
+                aria-disabled={dead || undefined}
+                onClick={() => choose(m)}
+                title={m.note ?? title}
+                data-model={m.id}
+              >
+                <FavoriteStar active={f.isFavorite(m)} modelName={title} onToggle={() => f.toggleFavorite(m)} />
+                <button
+                  type="button"
+                  className="mc-main"
+                  disabled={dead}
+                  aria-label={videoRowLabel(m, why, dupNames)}
+                  onClick={(e) => { e.stopPropagation(); choose(m); }}
+                >
+                  <ModelCard
+                    model={m}
+                    badges={st === "sunset" ? <span className="dp-tag vd-sun">{m.shutdown ? `${m.shutdown} 下架` : "即將下架"}</span> : null}
+                  />
+                </button>
+                <span className="mc-r">
+                  <ChannelSwitch channels={channels} current={m} priceOf={videoPriceShort} onPick={(ch) => choose(ch)} disabled={dead} />
+                  <PriceCell m={m} />
+                </span>
+                <span className="vd-caps">
+                  <span>{durTxt(vp)}</span>
+                  <span>{resTxt(vp)}</span>
+                  <Caps m={m} />
+                </span>
+                {why ? <span className="mk-why">{why}</span> : null}
+              </div>
             </Fragment>
           );
         })}
@@ -657,7 +689,7 @@ function VideoSubmit({ m, pick, built, est, estErr, busy, error, onOpen }: { m: 
         <div className="mk-recap">
           <Glyph kind="video" size="sm" />
           <b>生影片</b>
-          <span className="code">{m?.id ?? "—"}</span>
+          <span>{m ? cleanModelName(m.name, m.id) : "—"}</span>
           {spec ? <span>{spec}</span> : null}
           {pick.first ? <span>{pick.last ? "首幀＋尾幀" : "首幀"}</span> : pick.last ? <span>尾幀</span> : null}
         </div>

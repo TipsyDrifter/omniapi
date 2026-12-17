@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactElement } from "react";
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import type { GenKind, GenRequest } from "@/api/types";
-import { clearCarry, injectDemoFailures, loadGenerations, loadOptions, selectTrayIds, startGeneration, useMake } from "@/store/make";
+import { clearCarry, injectDemoFailures, isRunning, loadGenerations, loadOptions, selectKindTrayIds, setTrayCollapsed, startGeneration, useMake } from "@/store/make";
 import { Glyph, ImageForm, KINDS, KIND_META, MusicForm, SpeechForm, TranscriptForm, Tray, VideoForm, isGenKind, lastKind, rememberKind, type FormProps } from "@/components/make";
 import PassBanner from "@/components/PassBanner";
 import { ApiError } from "@/api/client";
@@ -31,7 +31,9 @@ function Make({ kind }: { kind: GenKind }) {
   const [params] = useSearchParams();
   const opts = useMake((s) => s.options);
   const optsError = useMake((s) => s.optionsError);
-  const trayIds = useMake(selectTrayIds);
+  const trayIds = useMake(selectKindTrayIds(kind));
+  const trayCollapsed = useMake((s) => !!s.trayCollapsed[kind]);
+  const trayRunning = useMake((s) => trayIds.some((id) => isRunning(s.gens[id])));
   const carry = useMake((s) => s.carry);
 
   useEffect(() => {
@@ -66,7 +68,7 @@ function Make({ kind }: { kind: GenKind }) {
 
   const formProps = { opts, optsError, busy: busy === kind, error: errors[kind] ?? null, onSend: (r: GenRequest) => void send(r) };
   const Form = FORMS[kind];
-  const open = trayIds.length > 0;
+  const open = trayIds.length > 0 && !trayCollapsed;
 
   return (
     <section className="wrap mk">
@@ -78,14 +80,29 @@ function Make({ kind }: { kind: GenKind }) {
         </h2>
         <span className="zh">生成</span>
         <span className="dp-sub">{SUBS[kind]}</span>
-        <div className="mk-tabs" role="tablist" aria-label="模態">
-          {KINDS.map((k) => (
-            <button key={k} type="button" role="tab" aria-selected={k === kind} onClick={() => navigate(`/make/${k}`)}>
-              <Glyph kind={k} />
-              <b>{KIND_META[k].zh}</b>
-              <small>{KIND_META[k].en}</small>
+        <div className="mk-head-r">
+          {trayIds.length > 0 && trayCollapsed ? (
+            <button
+              type="button"
+              className="mk-mini strong mk-tray-peek"
+              onClick={() => setTrayCollapsed(kind, false)}
+              title="展開本次同模態出件口"
+            >
+              {trayRunning ? <span className="drum" aria-hidden="true" /> : null}
+              <span>
+                展開本次出件（<span className="n">{trayIds.length}</span>）
+              </span>
             </button>
-          ))}
+          ) : null}
+          <div className="mk-tabs" role="tablist" aria-label="模態">
+            {KINDS.map((k) => (
+              <button key={k} type="button" role="tab" aria-selected={k === kind} onClick={() => navigate(`/make/${k}`)}>
+                <Glyph kind={k} />
+                <b>{KIND_META[k].zh}</b>
+                <small>{KIND_META[k].en}</small>
+              </button>
+            ))}
+          </div>
         </div>
       </div>
       <PassBanner />
@@ -127,7 +144,7 @@ function Make({ kind }: { kind: GenKind }) {
         <div className="mk-form">
           <Form {...formProps} />
         </div>
-        {open ? <Tray ids={trayIds} /> : null}
+        {open ? <Tray kind={kind} ids={trayIds} onCollapse={() => setTrayCollapsed(kind, true)} /> : null}
       </div>
     </section>
   );

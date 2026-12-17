@@ -62,7 +62,7 @@ TOOLS: dict[str, dict[str, Any]] = {
     },
     "claude_code": {
         "name": "Claude Code",
-        "affects": "派工時不能選 Claude Code（Claude、DeepSeek、OpenRouter 的模型都靠它派工）",
+        "affects": "派工時不能選 Claude Code（Claude、DeepSeek、MiniMax、Moonshot、Z.ai、Qwen 相容兜底與 OpenRouter 靠它派工）",
         "features": ["dispatch.claude"],
         "install": [
             {"method": "powershell", "command": "irm https://claude.ai/install.ps1 | iex", "note": "官方推薦的原生安裝程式"},
@@ -97,6 +97,47 @@ TOOLS: dict[str, dict[str, Any]] = {
         "install": [{"method": "npm", "command": "npm install -g @google/gemini-cli", "note": "要先有 Node.js"}],
         "install_action": {"kind": "npm", "label": "一鍵安裝 Gemini CLI", "requires_node": True},
         "source": "https://github.com/google-gemini/gemini-cli",
+    },
+    "qwen_cli": {
+        "name": "Qwen Code CLI",
+        "affects": "派工給 Qwen 模型時將自動改走 Claude Code 相容端點；裝了可享原廠 Qwen Code 引擎",
+        "features": ["dispatch.qwen"],
+        "install": [
+            {"method": "npm", "command": "npm install -g @qwen-code/qwen-code", "note": "需 Node.js ≥ 22"},
+            {"method": "powershell", "command": "irm https://qwen-code-assets.oss-cn-hangzhou.aliyuncs.com/installation/install-qwen-standalone.ps1 | iex", "note": "官方 Windows 獨立安裝腳本"},
+        ],
+        "install_action": {"kind": "npm", "label": "一鍵安裝 Qwen Code", "requires_node": True},
+        "source": "https://github.com/QwenLM/qwen-code",
+    },
+    "kimi_cli": {
+        "name": "Kimi Code CLI",
+        "affects": "派工給 Moonshot（Kimi）模型時將自動改走 Claude Code 相容端點；裝了可享原廠 Kimi Code 引擎",
+        "features": ["dispatch.kimi"],
+        "install": [
+            {"method": "powershell", "command": "irm https://code.kimi.com/kimi-code/install.ps1 | iex", "note": "官方單檔安裝（Windows 需先有 Git for Windows）"},
+            {"method": "npm", "command": "npm install -g @moonshot-ai/kimi-code", "note": "需 Node.js"},
+        ],
+        "install_action": {"kind": "script", "label": "一鍵安裝 Kimi Code", "requires_node": False, "note": "免管理員權限（Windows 需 Git for Windows）"},
+        "source": "https://github.com/MoonshotAI/kimi-code",
+    },
+    "vibe_cli": {
+        "name": "Mistral Vibe CLI",
+        "affects": "派工時不能直連 Mistral 模型（未裝時可改經 OpenRouter 走 Claude Code）",
+        "features": ["dispatch.vibe"],
+        "install": [{"method": "uv", "command": "uv tool install mistral-vibe", "note": "需已安裝 uv（免管理員權限）"}],
+        "install_action": {"kind": "uv", "label": "一鍵安裝 Mistral Vibe", "requires_node": False, "note": "透過 uv 安裝（免管理員權限）"},
+        "source": "https://github.com/mistralai/mistral-vibe",
+    },
+    "grok_cli": {
+        "name": "Grok Build CLI",
+        "affects": "派工時不能直連 xAI（Grok）模型（未裝時可改經 OpenRouter 走 Claude Code）",
+        "features": ["dispatch.grok"],
+        "install": [
+            {"method": "powershell", "command": "irm https://x.ai/cli/install.ps1 | iex", "note": "官方原生執行檔安裝至 ~/.grok/bin"},
+            {"method": "npm", "command": "npm install -g @xai-official/grok", "note": "官方 npm 原生二進位包裝"},
+        ],
+        "install_action": {"kind": "script", "label": "一鍵安裝 Grok Build", "requires_node": False, "note": "免管理員權限，裝入 ~/.grok/bin"},
+        "source": "https://github.com/xai-org/grok-build",
     },
 }
 
@@ -249,11 +290,39 @@ def detect(
          detail="有登入憑證（沒有檢查是否過期）" if cred.is_file() else "找不到登入憑證（~/.claude/.credentials.json）",
          install_action=login_action)
 
-    # Codex / Gemini CLI: the same lookup their harnesses use
+    # Codex / Gemini / Qwen / Kimi / Vibe / Grok CLIs: same lookup their harnesses use
     npm_ready = bool(w("npm") or found["node"]["found"])
-    for tid, exe in (("codex", "codex"), ("gemini_cli", "gemini")):
+    uv_ready = bool(w("uv"))
+    extra_bins: dict[str, tuple[Path, ...]] = {
+        "qwen_cli": (home / ".qwen" / "bin", home / ".local" / "bin"),
+        "kimi_cli": (home / ".kimi-code" / "bin", home / ".local" / "bin"),
+        "vibe_cli": (home / ".local" / "bin",),
+        "grok_cli": (home / ".grok" / "bin", home / ".local" / "bin"),
+    }
+    for tid, exe, dep in (
+        ("codex", "codex", "npm"),
+        ("gemini_cli", "gemini", "npm"),
+        ("qwen_cli", "qwen", "npm"),
+        ("kimi_cli", "kimi", None),
+        ("vibe_cli", "vibe", "uv"),
+        ("grok_cli", "grok", None),
+    ):
         hit = w(exe)
-        act = {} if npm_ready else {"note": "需先安裝 Node.js（npm）"}
+        if not hit and which is None:
+            for d in extra_bins.get(tid, ()):
+                cands = (f"{exe}.exe", f"{exe}.cmd", exe) if os.name == "nt" else (exe,)
+                for cand in cands:
+                    p = d / cand
+                    if p.is_file():
+                        hit = str(p)
+                        break
+                if hit:
+                    break
+        act: dict[str, Any] = {}
+        if dep == "npm" and not npm_ready:
+            act["note"] = "需先安裝 Node.js（npm）"
+        elif dep == "uv" and not uv_ready:
+            act["note"] = "需先安裝 uv"
         if hit:
             item(tid, hit, install_action=act)
         else:

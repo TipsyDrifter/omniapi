@@ -79,6 +79,9 @@
   --h-codex-on: var(--paper);
   --h-gemini-ink: var(--riso-yellow);
   --h-gemini-on: var(--ink);
+  --live-ink: var(--riso-pink);
+  --live-on: var(--ink);
+  --live-chip-bg: var(--riso-yellow);
 
   --halftone: radial-gradient(rgba(31, 35, 48, 0.14) 1.1px, transparent 1.35px) 0 0/5px 5px;
   --err-stripe: repeating-linear-gradient(135deg, var(--ink-25) 0 1.5px, transparent 1.5px 6px);
@@ -116,6 +119,9 @@
   --h-codex-on: #131419;
   --h-gemini-ink: var(--riso-yellow);
   --h-gemini-on: #131419;
+  --live-ink: var(--riso-pink);
+  --live-on: #131419;
+  --live-chip-bg: var(--paper-deep);
 
   --halftone: radial-gradient(rgba(19, 20, 25, 0.22) 1.1px, transparent 1.35px) 0 0/5px 5px;
   --err-stripe: repeating-linear-gradient(135deg, var(--ink-25) 0 1.5px, transparent 1.5px 6px);

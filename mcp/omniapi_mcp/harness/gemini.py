@@ -47,7 +47,16 @@ class GeminiHarness(HarnessAdapter):
         # The prompt itself goes through stdin; -p carries the short instruction.
         args += ["-p", "Follow the task given on stdin."]
         env = clean_env()
-        env["GEMINI_API_KEY"] = self.settings.providers.gemini.api_key
+        if spec.via_pass:
+            from ..config.pass_channel import pass_route_url
+
+            env["GEMINI_API_KEY"] = self.settings.omni_pass.code
+            env["GOOGLE_GEMINI_BASE_URL"] = spec.pass_base_url or pass_route_url(self.settings, "dispatch_gemini")
+        else:
+            env["GEMINI_API_KEY"] = self.settings.providers.gemini.api_key
+            base_url = (getattr(self.settings.providers.gemini, "base_url", None) or "").strip()
+            if base_url:
+                env["GOOGLE_GEMINI_BASE_URL"] = base_url
         env.pop("CLAUDE_CONFIG_DIR", None)
         return args, env, session_id
 

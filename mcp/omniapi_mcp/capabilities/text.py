@@ -958,13 +958,15 @@ class OpenRouterTextProvider(OpenAITextProvider):
         return request
 
 
-class OmniPassTextProvider(OpenRouterTextProvider):
-    """OmniAPI Pass relay text provider (1.5-M4).
+class OmniPassTextProvider(OpenAITextProvider):
+    """OmniAPI Pass universal relay text provider (1.5-M4 → 1.6-M5).
 
-    Speaks the exact OpenRouter-compatible wire format to the Cloudflare Worker
-    relay using the invite code as Bearer token, syncs remaining balance from
-    response headers, and translates HTTP 402 into ``PassExhaustedError`` so
-    ``TextTool`` can seamlessly fall back to personal BYOK keys.
+    Decoupled from ``OpenRouterTextProvider`` (D92): forwards requests to the
+    OmniAPI Pass cloud gateway using the invite code as Bearer token and carries
+    ``X-OmniAPI-Pass-Provider`` so the gateway can route to either direct vendor
+    APIs or OpenRouter according to the user's cloud manifest. Syncs remaining
+    balance from response headers and translates HTTP 402 into
+    ``PassExhaustedError`` for seamless BYOK fallback.
     """
 
     PROVIDER_KEY = "omni_pass"
@@ -975,6 +977,18 @@ class OmniPassTextProvider(OpenRouterTextProvider):
     }
     DEFAULT_MODEL = "deepseek/deepseek-chat"
     ACCEPT_UNKNOWN_MODELS = True
+
+    DROP_SAMPLING_FOR_REASONING = False
+    REMAP_SYSTEM_TO_DEVELOPER = False
+    MAX_OUTPUT_PARAM = "max_tokens"
+    SUPPORTS_VERBOSITY = False
+    SUPPORTS_THINKING = False
+    SUPPORTS_OPENAI_EXTRAS = False
+    DEFAULT_HEADERS = {
+        "HTTP-Referer": "https://github.com/TipsyDrifter/omniapi",
+        "X-Title": "OmniAPI",
+    }
+    EXTRA_BODY = {"usage": {"include": True}}
 
     def __init__(self, config: ProviderConfig, settings: Any = None):
         import httpx
@@ -994,6 +1008,30 @@ class OmniPassTextProvider(OpenRouterTextProvider):
             default_headers=self.DEFAULT_HEADERS or None,
             http_client=self._http_client,
         )
+
+    def _build_request(
+        self,
+        model: str,
+        messages: list[dict[str, Any]],
+        params: dict[str, Any],
+    ) -> dict[str, Any]:
+        upstream_provider = params.pop("_pass_provider", None)
+        request = super()._build_request(model, messages, params)
+        if upstream_provider:
+            extra_headers = dict(request.get("extra_headers") or {})
+            extra_headers["X-OmniAPI-Pass-Provider"] = str(upstream_provider)
+            request["extra_headers"] = extra_headers
+        # OpenRouter Anthropic-over-chat-completions requires unified `reasoning` object
+        if model.lower().startswith("anthropic/"):
+            effort = request.pop("reasoning_effort", None)
+            if effort and effort != "none":
+                extra = dict(request.get("extra_body") or {})
+                extra["reasoning"] = {"effort": effort}
+                request["extra_body"] = extra
+            if claude_thinking_shape(model) == CLAUDE_SHAPE_ADAPTIVE:
+                for k in ("temperature", "top_p"):
+                    request.pop(k, None)
+        return request
 
     @classmethod
     def default_base_url(cls) -> str:
@@ -1058,6 +1096,7 @@ class OmniPassTextProvider(OpenRouterTextProvider):
         from ..devmode import offline
 
         if offline():
+            upstream_provider = kwargs.pop("_pass_provider", None)
             cost = 0.0020
             record_sandbox_spend(self.config.api_key, self._base_url, cost)
             if self._settings is not None:
@@ -1069,7 +1108,12 @@ class OmniPassTextProvider(OpenRouterTextProvider):
                 finish_reason="stop",
                 usage={"prompt_tokens": 24, "completion_tokens": 36, "total_tokens": 60},
                 cost_usd=cost,
-                metadata={"provider": self.PROVIDER_KEY, "via_pass": True, "simulated": True},
+                metadata={
+                    "provider": self.PROVIDER_KEY,
+                    "via_pass": True,
+                    "simulated": True,
+                    **({"upstream_provider": upstream_provider} if upstream_provider else {}),
+                },
             )
         try:
             res = await super().complete(model, messages, **kwargs)
@@ -1100,6 +1144,7 @@ class OmniPassTextProvider(OpenRouterTextProvider):
         from ..devmode import offline
 
         if offline():
+            upstream_provider = kwargs.pop("_pass_provider", None)
             cost = 0.0020
             record_sandbox_spend(self.config.api_key, self._base_url, cost)
             if self._settings is not None:
@@ -1115,7 +1160,12 @@ class OmniPassTextProvider(OpenRouterTextProvider):
                     finish_reason="stop",
                     usage={"prompt_tokens": 24, "completion_tokens": 36, "total_tokens": 60},
                     cost_usd=cost,
-                    metadata={"provider": self.PROVIDER_KEY, "via_pass": True, "simulated": True},
+                    metadata={
+                        "provider": self.PROVIDER_KEY,
+                        "via_pass": True,
+                        "simulated": True,
+                        **({"upstream_provider": upstream_provider} if upstream_provider else {}),
+                    },
                 ),
             }
             return

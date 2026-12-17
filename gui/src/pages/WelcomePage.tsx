@@ -4,6 +4,7 @@ import type { PassView, SettingsPatch, Slot, TierMap } from "@/api/types";
 import { SLOTS } from "@/api/types";
 import { GetKeyHint, KeyInput, KeyMetaLine, TestBox, type KeyInputHandle, type KeyMeta, type TestState } from "@/components/settings/KeyParts";
 import McpHub from "@/components/settings/McpHub";
+import { PASS_MOD_CAPS } from "@/components/settings/PassPanel";
 import ToolsList, { claudeLoggedIn } from "@/components/settings/ToolsList";
 import { allModels, knownModalities, isRetired, MOD, MOD_ORDER, providerOfSlot, slotOf, TIER_NAMES, type Modality } from "@/lib/catalog";
 import { useTier } from "@/lib/rwd";
@@ -27,12 +28,12 @@ const PITCH: Record<Slot, string> = {
   anthropic: "Claude 系列文字模型（走 API 計費）。若只想用訂閱派工給 Claude Code，不必填這把。",
   gemini: "文字、生圖、語音、Lyria 音樂與短片（短片與音樂需開 Gemini 付費層）。",
   deepseek: "輕快省錢的文字與推理模型，內建的 cheap 等級預設指到這一家。",
-  xai: "Grok 系列文字與深度推理模型，原廠直連計費。",
+  xai: "Grok 系列文字與深度推理模型，支援直連聊天與 Grok Build CLI 派工。",
   minimax: "MiniMax M4 系列推理與長文模型，支援直連聊天與 Claude Code 派工。",
-  moonshot: "Kimi K3 系列長上下文與推理模型，支援直連聊天與 Claude Code 派工。",
+  moonshot: "Kimi K3 系列長上下文與推理模型，支援直連聊天與 Kimi Code／Claude Code 派工。",
   zai: "GLM-6 系列程式與推理模型，支援直連聊天與 Claude Code 派工。",
-  qwen: "阿里雲百煉 Qwen3.6 系列多語言與程式文字模型。",
-  mistral: "Mistral Large、Magistral 與 Codestral 系列文字與程式模型。",
+  qwen: "阿里雲百煉 Qwen3.6 系列多語言與程式模型，支援直連聊天與 Qwen Code／Claude Code 派工。",
+  mistral: "Mistral Large、Magistral 與 Codestral 系列，支援直連聊天與 Mistral Vibe CLI 派工。",
   openrouter: "一把 key 接通多家文字模型、FLUX 等圖片模型與各家短片模型。",
   elevenlabs: "高表現力語音合成與音樂編曲（無文字模型）。",
   kie: "Suno 音樂生成與分軌、歌詞（無文字模型）。",
@@ -218,7 +219,6 @@ export default function WelcomePage() {
     const st = passDone.state;
     const mods = st?.modalities ?? ["text", "image"];
     const rem = st?.remaining_usd;
-    const videoOn = mods.includes("video");
     main = (
       <>
         <div className="wl-done">
@@ -235,12 +235,18 @@ export default function WelcomePage() {
         <div className="pass-receipt" style={{ marginTop: 18 }}>
           <div className="pass-receipt-mods">
             <span className="lbl">已解鎖能力</span>
-            <span className="pass-wg">文字聊天・單次文字</span>
-            <span className="pass-wg">圖片生成</span>
-            <span className={`pass-wg${videoOn ? "" : " off"}`}>短影片（{videoOn ? "已解鎖" : "預設關閉"}）</span>
+            {PASS_MOD_CAPS.map((item) => {
+              const on = mods.includes(item.key);
+              return (
+                <span key={item.key} className={`pass-wg${on ? "" : " off"}`}>
+                  {item.label}
+                  {!on && (item.key === "video" || item.key === "dispatch") ? "（依方案解鎖）" : ""}
+                </span>
+              );
+            })}
           </div>
           <p className="x-dim" style={{ fontSize: "var(--fs-s)", margin: "10px 0 0" }}>
-            預設聊天與生圖模型會優先走體驗通道；額度用完時過去的對話與作品都會保留，隨時能在「設定」補上自己的 API key 無縫續用。
+            已開通的能力會優先走體驗通道；額度用完時過去的對話與作品都會保留，隨時能在「設定」補上自己的 API key 無縫續用。
           </p>
         </div>
         <div style={{ marginTop: 18 }}>
@@ -296,7 +302,7 @@ export default function WelcomePage() {
           <div className="wl-door">
             <span className="lbl">03 · DISPATCH</span>
             <b>派工 · 交鑰匙進資料夾施工</b>
-            <p>點右上「＋新委託」，把工作目錄交給 Claude Code、Codex 或 Gemini CLI 讀檔改碼，在「看板」即時監看。</p>
+            <p>在首頁或「派工」工作台指定工作目錄，交給各廠官方 Agent CLI（Claude Code、Codex、Gemini、Qwen、Kimi、Vibe、Grok）讀檔施工，並即時監看與追問。</p>
           </div>
         </div>
 
@@ -386,7 +392,7 @@ export default function WelcomePage() {
             </div>
             <div className="wl-nav">
               <button type="button" className="lnk" onClick={skip}>
-                略過，先看看板
+                略過，先去首頁
               </button>
               <span className="sp" />
               <button type="button" className="lnk" onClick={() => setEntryMode("byok")}>
@@ -533,7 +539,7 @@ export default function WelcomePage() {
 
             <div className="wl-nav">
               <button type="button" className="lnk" onClick={skip}>
-                略過，先看看板
+                略過，先去首頁
               </button>
               {filledSlots.length > 0 ? (
                 <span className="x-dim" style={{ fontSize: "var(--fs-xs)" }}>
@@ -577,7 +583,7 @@ export default function WelcomePage() {
           <small>制作所</small>
         </span>
         <button type="button" className="skip" onClick={skip}>
-          {savedSlots || passDone ? "去看板 →" : "略過，先看看板 →"}
+          {savedSlots || passDone ? "進入首頁 →" : "略過，先去首頁 →"}
         </button>
       </header>
       <main className="wl wrap">
@@ -609,7 +615,7 @@ export default function WelcomePage() {
                   </h4>
                 </summary>
                 <p>少了的不擋路，只是某些功能用不了。之後在「設定 › 服務資訊」看得到，裝好按「重新偵測」。</p>
-                <ToolsList data={tools} />
+                <ToolsList data={tools} compact />
               </details>
             ) : null}
           </aside>
@@ -795,8 +801,8 @@ function DoneMulti(props: {
         <button type="button" className="lnk" onClick={again}>
           再補填其他家
         </button>
-        <button type="button" className="lnk" onClick={() => navigate("/")}>
-          去看板
+        <button type="button" className="lnk" onClick={() => navigate("/dispatch")}>
+          去派工工作台
         </button>
         <span className="sp" />
         {hasText ? (

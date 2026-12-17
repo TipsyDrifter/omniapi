@@ -142,12 +142,11 @@ html.sheet-lock { overflow: hidden; }
   /* 單筆頁：票券欄 320 */
   .runpage { grid-template-columns: 320px minmax(0, 1fr); }
 
-  /* 派工：兩欄各半，harness 改直排 */
+  /* 派工：兩欄各半 */
   .dp-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 28px; }
-  .dp-hopts { grid-template-columns: minmax(0, 1fr); }
 
-  /* 聊天：對話 id 拿掉；作品標籤的圖 288→220 */
-  .chat-sechead h2 { font-size: 40px; }
+  /* 聊天與派工工作台：側欄標題縮一階；作品標籤的圖 288→220 */
+  .chat-sechead h2, .dw-sechead h2 { font-size: 40px; }
   .ch-id { display: none; }
   .gp.done { grid-template-columns: 220px minmax(0, 1fr); }
 
@@ -263,8 +262,6 @@ html.sheet-lock { overflow: hidden; }
   .mr-caps { justify-content: flex-end; }
   .md-inline .md-pane .body { display: grid; grid-template-columns: 1fr; }
   .md-inline .md-pane .body .sec:nth-child(odd) { border-right: 0; }
-  .aa-body { grid-template-columns: minmax(0, 1fr); }
-  .aa-front { border-left: 0; border-top: 1px solid var(--ink-25); }
 }
 
 /* =====================================================================
@@ -401,16 +398,58 @@ html.sheet-lock { overflow: hidden; }
     padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px)); border-top: 1px dashed var(--ink-25);
   }
 
-  /* ---- 派工 ---- */
+  /* ---- 獨立置中首頁、統一對話框與紙底工單聯（S 段 <760px） ---- */
+  .rail-btn, .rail-bar { display: none !important; }
+  .home-page { min-height: calc(100vh - var(--top-h) - var(--tab-h)); padding-top: 18px; padding-bottom: 24px; justify-content: flex-start; }
+  .home-title { font-size: var(--fs-h3); }
+  .sc-top { padding: 8px 10px; }
+  .sc-mode-desc { flex-basis: 100%; }
+  .sc-dp-ctx { padding: 8px 10px 4px; }
+  .sc-eng-line { margin-left: 0; }
+  .sc-cwd-v { max-width: 220px; }
+  .sc-input-wrap { padding: 10px 12px 6px; }
+  .sc-foot { padding: 8px 10px 10px; gap: 6px; }
+  .sc-model-btn { min-width: 150px; max-width: 220px; }
+  .sc-foot-r { width: 100%; justify-content: flex-end; }
+  .sc-pop { margin: 0 8px 8px; padding: 10px; }
+  .js-metrics { margin-left: 0; width: 100%; }
+  .dw-compose-box { min-height: calc(100vh - var(--ctx-h)); }
+  .ws-compose-scroll { overflow: visible; padding: 12px 0 20px; }
+
+  /* ---- 派工工作台（/dispatch、/runs/:id）：清單與詳情／新派工拆成兩層（同聊天頁對稱） ---- */
+  .dw-page { display: block; padding-top: 14px; padding-bottom: 0; }
+  .dw-resizer { display: none; }
+  .dw-side, .dw-main { height: auto; container-type: normal; }
+  .dw-page.is-detail { padding-top: 0; }
+  .dw-page.is-detail .dw-side { display: none; }
+  .dw-page:not(.is-detail) .dw-main { display: none; }
+  .dw-list { overflow: visible; }
+  .dw-item { padding: 12px 4px 11px; }
+  .dw-detail, .dw-compose-wrap { border-top: 0; }
+  .dw-page.is-detail .dw-detail { min-height: calc(100vh - var(--ctx-h)); }
+  .dw-detail > .feedbox.thread { flex: 1; height: auto; min-height: 0; }
+  .dw-detail > .feedbox.thread > .thread-feed { overflow: visible; }
+  .dw-detail .composer {
+    position: sticky; bottom: 0; z-index: 30; background: var(--paper); margin-top: 8px;
+    padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px)); border-top: 1px dashed var(--ink-25);
+  }
+  .dw-compose-scroll { overflow: visible; padding: 12px 0 20px; }
+  .dw-compose-grid { display: flex; flex-direction: column; align-items: stretch; gap: 22px; }
+  .dw-compose-grid > .dp-main, .dw-compose-grid > .dp-side { display: contents; }
+  .dw-compose-grid .dp-submit, .dw-compose-grid .dp-hint { order: 2; }
+  .dw-compose-wrap .dp-submit {
+    position: sticky; bottom: 0; z-index: 30; background: var(--paper);
+    margin: 0 calc(-1 * var(--m)); padding: 12px var(--m) calc(10px + env(safe-area-inset-bottom, 0px));
+  }
+  .dw-drawer-dl { grid-template-columns: 72px minmax(0, 1fr); }
+  .dw-meta-nums { margin-left: 0; }
+
+  /* ---- 派工（舊欄位元件小螢幕適配） ---- */
   .dp { padding-top: 14px; }
   .dp .sechead { row-gap: 10px; }
   .dp-mode { margin-left: 0; align-items: flex-start; flex-basis: 100%; }
   .dp-grid { gap: 22px; }
-  .dp-hopts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .dp-hopts button { grid-template-columns: 12px minmax(0, 1fr); padding: 7px 8px 6px; }
-  .dp-hopts button[aria-checked="true"] { padding: 6.5px 7.5px 5.5px; }
-  .dp-hopts button:first-child, .dp-hopts button:nth-child(5) { grid-column: 1 / -1; }
-  .dp-hopts .why { grid-column: 2; white-space: normal; }
+  .dp-hbar-acts { margin-left: 0; }
   .dp-tiers { gap: 6px; }
   .dp-prompt { min-height: 160px; }
   .dp-prow { grid-template-columns: minmax(0, 1fr); row-gap: 6px; }
@@ -480,6 +519,7 @@ html.sheet-lock { overflow: hidden; }
   /* ---- 生成：一欄；送出列貼在分頁列上方；出件口排在表單之後 ---- */
   .mk { padding-top: 14px; }
   .mk .sechead.mk-head { flex-wrap: wrap; padding-bottom: 0; border-bottom: 0; margin-bottom: 14px; }
+  .mk-head-r { margin: 0; width: 100%; }
   .mk-tabs { margin: 0; width: 100%; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
   .mk-tabs button { grid-template-columns: 1fr; grid-template-rows: auto auto; justify-items: center; row-gap: 4px; padding: 8px 4px 7px; }
   .mk-tabs button[aria-selected="true"] { padding: 7.5px 3.5px 6.5px; box-shadow: 2px 2px 0 var(--ink); }
@@ -616,8 +656,9 @@ html.sheet-lock { overflow: hidden; }
   .vd-set .tr-lab { flex-wrap: wrap; }
   .vd-set .tr-lab b { white-space: nowrap; }
   .vd-set .tr-acts { justify-content: flex-start; flex-wrap: wrap; }
-  .pk-list { max-height: 300px; }
+  .pk-list { max-height: min(380px, 55vh); }
   .pk-r { grid-template-columns: minmax(0, 1fr) auto; }
+  .pk-r.mc-row { grid-template-columns: 22px minmax(0, 1fr) auto; }
   .pk-r .pv2 { display: none; }
   .thm { grid-template-columns: 1fr; }
   .svc-dl { grid-template-columns: minmax(0, 1fr); }
@@ -634,6 +675,7 @@ html.sheet-lock { overflow: hidden; }
   .mr-price { text-align: left; }
   .mr-price small { display: none; }
   .mr-id small { display: none; }
+  .mr-id .mr-aa { display: none; }
   .mr-tags:empty { display: none; }
   .md-inline { margin: 0 calc(-1 * var(--m)) 10px; }
   .md-inline .md-pane { border-left: 0; border-right: 0; box-shadow: none; }

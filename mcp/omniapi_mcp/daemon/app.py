@@ -318,21 +318,25 @@ def create_app(settings: Settings, *, host: str = DEFAULT_HOST, port: int = DEFA
             health = await asyncio.to_thread(health_by_provider, live_settings())
             snap["providers"] = {name: {**(p or {}), "configured": SLOT_OF.get(name, name) in enabled, "health": health.get(name)}
                                  for name, p in snap["providers"].items()}
-        from ..config.pass_channel import describe_pass, is_pass_usable, pass_synthetic_models
+        from ..config.pass_channel import (
+            PASS_MEDIA_MODALITIES,
+            describe_pass,
+            is_pass_usable,
+            pass_model_callable,
+            pass_synthetic_models,
+        )
 
         eff_s = live_settings()
-        pass_text = is_pass_usable(eff_s, "text")
-        pass_img = is_pass_usable(eff_s, "image")
-        if isinstance(snap.get("models"), dict) and (pass_text or pass_img):
+        if isinstance(snap.get("models"), dict) and any(is_pass_usable(eff_s, m) for m in PASS_MEDIA_MODALITIES):
             synth = pass_synthetic_models(eff_s)
-            for mod_key, active_mod in (("text", pass_text), ("image", pass_img)):
-                if not active_mod or (modality is not None and modality != mod_key):
+            for mod_key in PASS_MEDIA_MODALITIES:
+                if (modality is not None and modality != mod_key) or not is_pass_usable(eff_s, mod_key):
                     continue
                 cur_list = list(snap["models"].get(mod_key) or [])
                 existing_ids = {m.get("id") for m in cur_list if isinstance(m, dict)}
-                # Mark openrouter rows already present as callable via pass
+                # Mark EVERY model covered by the Pass cloud manifest (direct vendor or OpenRouter twin)
                 for row in cur_list:
-                    if isinstance(row, dict) and row.get("provider") == "openrouter":
+                    if isinstance(row, dict) and pass_model_callable(row, eff_s):
                         row["via_pass"] = True
                 # Ensure default pass models exist even before live discovery
                 extra = [s for s in synth.get(mod_key, []) if s["id"] not in existing_ids]
@@ -625,22 +629,7 @@ def create_app(settings: Settings, *, host: str = DEFAULT_HOST, port: int = DEFA
     @app.get("/api/harnesses")
     async def harnesses() -> dict[str, Any]:
         """Which harnesses can actually run here (CLI found + credentials configured)."""
-        from ..harness.base import which_cli
-
-        reg = ctx().runs.registry
-        out: dict[str, Any] = {"claude": reg.claude_availability()}  # CLI found + a usable endpoint (1.3-M5)
-        for key, name, cli_name, provider, key_name in (("codex", "Codex", "codex", "openai", "OpenAI"), ("gemini", "Gemini CLI", "gemini", "google", "Gemini")):
-            has_cli = bool(which_cli(cli_name))
-            has_key = reg._provider_configured(provider)
-            entry: dict[str, Any] = {"name": name, "available": has_cli and has_key, "cli": has_cli, "resume": True}
-            if not has_cli:
-                entry["reason"] = f"沒有裝 {name}（找不到 {cli_name}）"
-            elif not has_key:
-                entry["reason"] = f"沒有設定 {key_name} 的 key"
-            out[key] = entry
-        if os.environ.get("OMNIAPI_DEV") == "1":
-            out["replay"] = {"name": "重播（開發用）", "available": True, "resume": True}
-        return out
+        return ctx().runs.registry.all_availability(include_replay=os.environ.get("OMNIAPI_DEV") == "1")
 
     @app.get("/api/cwds")
     async def cwds(limit: int = Query(30, le=200)) -> list[dict[str, Any]]:
@@ -1151,11 +1140,11 @@ def create_app(settings: Settings, *, host: str = DEFAULT_HOST, port: int = DEFA
             key = getattr(cfg, "api_key", "") if cfg else ""
         return await US.test_key(slot, key, live_settings())
 
-    # ------------------------------------------------------------ OmniAPI Pass (1.5-M4)
+    # ------------------------------------------------------------ OmniAPI Pass (1.5-M4 → 1.6-M5)
     def _pass_active(s: Any) -> bool:
-        from ..config.pass_channel import is_pass_usable
+        from ..config.pass_channel import PASS_MODALITIES, is_pass_usable
 
-        return bool(is_pass_usable(s, "text") or is_pass_usable(s, "image") or is_pass_usable(s, "video"))
+        return any(is_pass_usable(s, m) for m in PASS_MODALITIES)
 
     @app.post("/api/pass/verify")
     async def pass_verify(body: dict[str, Any]) -> dict[str, Any]:

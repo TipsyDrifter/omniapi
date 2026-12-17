@@ -290,7 +290,7 @@ _SANDBOX_PNG_B64 = (
 
 
 class OmniPassImageProvider(OpenRouterImageProvider):
-    """Image generation via OmniAPI Pass relay (OpenRouter-compatible ``/images``)."""
+    """Image generation via OmniAPI Pass universal gateway (``/images``)."""
 
     def __init__(self, config: ProviderConfig, settings: Any = None, catalog: Any = None):
         super().__init__(config, catalog=catalog)
@@ -298,35 +298,28 @@ class OmniPassImageProvider(OpenRouterImageProvider):
         self._settings = settings
 
     def supports_model(self, model: str) -> bool:
-        from ..config.pass_channel import DEFAULT_PASS_MODELS, is_pass_usable, pass_state_for
+        from ..config.pass_channel import resolve_pass_image_route
 
-        if not is_pass_usable(self._settings, "image"):
-            return False
-        state = pass_state_for(self._settings) or {}
-        allowed = state.get("allowed_models") or []
-        if allowed:
-            return model in allowed
-        defaults = state.get("default_models") or DEFAULT_PASS_MODELS
-        if model == (defaults.get("image") or DEFAULT_PASS_MODELS["image"]):
-            return True
-        if super().supports_model(model):
-            return True
-        return "/" in model
+        return resolve_pass_image_route(model, self._settings) is not None
 
     def get_supported_models(self) -> set[str]:
-        from ..config.pass_channel import DEFAULT_PASS_MODELS, is_pass_usable, pass_state_for
+        from ..catalog import catalog as _cat
+        from ..config.pass_channel import DEFAULT_PASS_MODELS, is_pass_usable, pass_model_callable, pass_state_for
 
         if not is_pass_usable(self._settings, "image"):
             return set()
         state = pass_state_for(self._settings) or {}
         defaults = state.get("default_models") or DEFAULT_PASS_MODELS
-        out = set(super().get_supported_models())
+        out: set[str] = set()
+        for entry in _cat.models(modality="image"):
+            if pass_model_callable(entry, self._settings):
+                out.add(entry.id)
         default_img = defaults.get("image") or DEFAULT_PASS_MODELS["image"]
-        if default_img:
+        if default_img and self.supports_model(default_img):
             out.add(default_img)
-        allowed = state.get("allowed_models") or []
-        if allowed:
-            out = {m for m in out if m in allowed} | {m for m in allowed if "/" in m}
+        for m in state.get("allowed_models") or []:
+            if self.supports_model(m):
+                out.add(m)
         return out
 
     def _params(self, model: str) -> dict[str, Any]:
@@ -352,6 +345,14 @@ class OmniPassImageProvider(OpenRouterImageProvider):
         )
         from ..devmode import offline
 
+        upstream_provider = body.pop("_pass_provider", None)
+        if not upstream_provider and self._settings is not None:
+            from ..config.pass_channel import resolve_pass_image_route
+
+            route = resolve_pass_image_route(model, self._settings)
+            if route:
+                upstream_provider = route[1]
+
         if offline():
             cost = 0.0400 * max(1, int(body.get("n") or 1))
             record_sandbox_spend(self.config.api_key, self._base, cost)
@@ -366,7 +367,7 @@ class OmniPassImageProvider(OpenRouterImageProvider):
                     "provider": self.name,
                     "via_pass": True,
                     "simulated": True,
-                    "vendor": model.split("/", 1)[0] if "/" in model else "omni_pass",
+                    "vendor": upstream_provider or (model.split("/", 1)[0] if "/" in model else "omni_pass"),
                     "file_format": "png",
                     "media_type": "image/png",
                     "usage": {"cost": cost},
@@ -381,8 +382,13 @@ class OmniPassImageProvider(OpenRouterImageProvider):
             "Content-Type": "application/json",
             "X-Title": "OmniAPI",
         }
+        if upstream_provider:
+            headers["X-OmniAPI-Pass-Provider"] = str(upstream_provider)
+        from ..config.pass_channel import pass_route_url
+
+        post_url = pass_route_url(self._settings, "image") if self._settings is not None else (self._base + "/images")
         try:
-            resp = await self._client.post(self._base + "/images", json=body, headers=headers)
+            resp = await self._client.post(post_url, json=body, headers=headers)
         except httpx.TimeoutException as e:
             raise ProviderError(
                 f"OmniAPI Pass timed out generating with {model}: {e}",

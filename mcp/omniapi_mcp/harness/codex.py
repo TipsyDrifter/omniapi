@@ -63,25 +63,35 @@ class CodexHarness(HarnessAdapter):
         args += ["-"]  # prompt from stdin (safe for quotes/newlines)
 
         env = clean_env()
-        env["OPENAI_API_KEY"] = self.settings.providers.openai.api_key
-        env["CODEX_HOME"] = str(harness_home("codex"))
+        if spec.via_pass:
+            from ..config.pass_channel import pass_route_url
+
+            env["OPENAI_API_KEY"] = self.settings.omni_pass.code
+            env["OPENAI_BASE_URL"] = spec.pass_base_url or pass_route_url(self.settings, "dispatch_openai")
+            env["CODEX_HOME"] = str(harness_home("codex", "omni_pass"))
+        else:
+            env["OPENAI_API_KEY"] = self.settings.providers.openai.api_key
+            base_url = (getattr(self.settings.providers.openai, "base_url", None) or "").strip()
+            if base_url:
+                env["OPENAI_BASE_URL"] = base_url
+            env["CODEX_HOME"] = str(harness_home("codex"))
         env.pop("CLAUDE_CONFIG_DIR", None)
         return args, env
 
-    def ensure_auth(self, env: dict[str, str]) -> None:
+    def ensure_auth(self, env: dict[str, str], *, via_pass: bool = False) -> None:
         """Codex ignores OPENAI_API_KEY for auth; the isolated CODEX_HOME needs a
         one-time `codex login --with-api-key` (writes auth.json)."""
         import subprocess
 
-        home = harness_home("codex")
+        home = harness_home("codex", "omni_pass") if via_pass else harness_home("codex")
         if (home / "auth.json").exists():
             return
         cli = which_cli("codex")
-        key = self.settings.providers.openai.api_key
+        key = self.settings.omni_pass.code if via_pass else self.settings.providers.openai.api_key
         r = subprocess.run([cli, "login", "--with-api-key"], input=key, capture_output=True, text=True, env=env, timeout=60)
         if r.returncode != 0:
             raise RuntimeError(f"codex login failed: {(r.stderr or r.stdout).strip()[:300]}")
-        logger.info("codex: logged the isolated CODEX_HOME in with the API key")
+        logger.info("codex: logged the isolated CODEX_HOME in with the %s", "Pass token" if via_pass else "API key")
 
     @staticmethod
     def _item_events(item: dict[str, Any], tool_ids: dict[str, str]) -> list[RunEvent]:
@@ -129,7 +139,7 @@ class CodexHarness(HarnessAdapter):
 
     async def start(self, spec: RunSpec) -> AsyncIterator[RunEvent]:
         args, env = self.build_command(spec)
-        self.ensure_auth(env)
+        self.ensure_auth(env, via_pass=bool(spec.via_pass))
         model = spec.resolved_model or spec.model
         prompt = spec.prompt
         if spec.system_append or not spec.resume_session_id:

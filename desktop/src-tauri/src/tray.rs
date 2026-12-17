@@ -116,7 +116,7 @@ pub fn build_menu(app: &AppHandle, autostart_on: bool, legacy_hint: Option<&Lega
         let item = MenuItem::with_id(app, ids::UPDATE, update_text(v), true, None::<&str>)?;
         menu.append(&item)?;
     }
-    let open = MenuItem::with_id(app, ids::OPEN, "開啟看板", true, None::<&str>)?;
+    let open = MenuItem::with_id(app, ids::OPEN, "開啟 OmniAPI", true, None::<&str>)?;
     let restart = MenuItem::with_id(app, ids::RESTART, "重啟服務", true, None::<&str>)?;
     let autostart = CheckMenuItem::with_id(app, ids::AUTOSTART, "開機時啟動", true, autostart_on, None::<&str>)?;
     let logs = MenuItem::with_id(app, ids::LOGS, "開啟紀錄資料夾", true, None::<&str>)?;

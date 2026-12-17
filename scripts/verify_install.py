@@ -62,7 +62,7 @@ async def main(base: str) -> None:
         check("it is an offline development sandbox (nothing here can spend money)", st.get("offline") and st.get("dev"),
               "start it with OMNIAPI_DEV=1 OMNIAPI_OFFLINE=1")
 
-        for path in ("/", "/make", "/works", "/chat", "/models", "/settings", "/welcome"):
+        for path in ("/", "/dispatch", "/make", "/works", "/chat", "/models", "/settings", "/welcome"):
             r = await http.get(path)
             check(f"the GUI is served at {path}", r.status_code == 200 and "<div id=\"root\"" in r.text,
                   f"{r.status_code} — was the GUI built (npm run build --prefix gui)?")
@@ -158,7 +158,10 @@ async def video_v14(http: httpx.AsyncClient) -> None:
 
 #: a made-up key: long enough for the format check, never valid anywhere (the sandbox is offline anyway)
 FAKE_KEY = "verify-install-not-a-real-key-" + "Q7x2"
-TOOL_IDS = ["node", "ffmpeg", "claude_code", "claude_login", "codex", "gemini_cli"]
+TOOL_IDS = [
+    "node", "ffmpeg", "claude_code", "claude_login",
+    "codex", "gemini_cli", "qwen_cli", "kimi_cli", "vibe_cli", "grok_cli",
+]
 
 
 async def settings_v13(http: httpx.AsyncClient, st: dict) -> None:
@@ -195,7 +198,7 @@ async def settings_v13(http: httpx.AsyncClient, st: dict) -> None:
 
     tools = (await http.get("/api/tools")).json()
     ids = [t.get("id") for t in tools.get("tools") or []]
-    check("the external-tools check answers (node, ffmpeg, Claude Code, its login, Codex, Gemini CLI)", ids == TOOL_IDS and "summary" in tools, ids)
+    check("the external-tools check answers (node, ffmpeg, Claude Code + login, and 6 official CLIs)", ids == TOOL_IDS and "summary" in tools, ids)
 
 
 async def chat_v12(http: httpx.AsyncClient) -> None:

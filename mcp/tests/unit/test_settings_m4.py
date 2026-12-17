@@ -316,13 +316,13 @@ def test_detect_reports_found_missing_and_how_to_install(tmp_path):
     which = _fake_which({"node": "C:/n/node.exe", "npx": "C:/n/npx.cmd", "ffmpeg": "C:/f/ffmpeg.exe", "claude": str(claude_exe)})
     out = X.detect(None, which=which, fresh_path=None, run=run, home=home, bundled=lambda: None)
     tools = {t["id"]: t for t in out["tools"]}
-    assert list(tools) == ["node", "ffmpeg", "claude_code", "claude_login", "codex", "gemini_cli"]
+    assert list(tools) == ["node", "ffmpeg", "claude_code", "claude_login", "codex", "gemini_cli", "qwen_cli", "kimi_cli", "vibe_cli", "grok_cli"]
     assert tools["node"]["found"] and tools["node"]["version"] == "22.11.0" and tools["node"]["npx_path"] == "C:/n/npx.cmd"
     assert tools["ffmpeg"]["version"] == "7.1-full_build-www.gyan.dev"
     assert tools["claude_code"]["found"] and tools["claude_code"]["cli_source"] == "path" and tools["claude_code"]["version"] is None
     assert tools["claude_login"]["found"]
     assert not tools["codex"]["found"] and tools["codex"]["install"][0]["command"].startswith("irm https://chatgpt.com/codex")
-    assert out["summary"] == {"found": 4, "missing": 2}
+    assert out["summary"] == {"found": 4, "missing": 6}
     for t in tools.values():
         assert t["affects"] and t["source"].startswith("https://") and t["install"]
     # versions only from node and ffmpeg (Codex / Gemini / Claude are never run)

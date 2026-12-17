@@ -67,6 +67,205 @@ DIRECT_VIDEO_PROVIDERS = ("google",)
 #: what every curated model must have
 REQUIRED_MODEL_FIELDS = ("id", "provider", "modality", "name", "status")
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_NON_INTERACTIVE_VARIANT_RE = re.compile(r":(batch|offline)$", re.IGNORECASE)
+_VENDOR_PREFIX_RE = re.compile(r"^([A-Za-z0-9][A-Za-z0-9 ._\-/&]{0,31}):\s+(.+)$")
+_RAW_SLUG_RE = re.compile(r"^[~a-z0-9][a-z0-9._/:+-]*$")
+
+_MODEL_TOKEN_CASE: dict[str, str] = {
+    "gpt": "GPT",
+    "openai": "OpenAI",
+    "chatgpt": "ChatGPT",
+    "claude": "Claude",
+    "gemini": "Gemini",
+    "deepseek": "DeepSeek",
+    "qwen": "Qwen",
+    "glm": "GLM",
+    "grok": "Grok",
+    "kimi": "Kimi",
+    "minimax": "MiniMax",
+    "mistral": "Mistral",
+    "ministral": "Ministral",
+    "codestral": "Codestral",
+    "devstral": "Devstral",
+    "magistral": "Magistral",
+    "pixtral": "Pixtral",
+    "llama": "Llama",
+    "flux": "FLUX",
+    "tts": "TTS",
+    "stt": "STT",
+    "asr": "ASR",
+    "hd": "HD",
+    "xl": "XL",
+    "vl": "VL",
+    "moe": "MoE",
+    "ai": "AI",
+    "o1": "o1",
+    "o3": "o3",
+    "o4": "o4",
+    "r1": "R1",
+    "v1": "V1",
+    "v2": "V2",
+    "v3": "V3",
+    "v4": "V4",
+    "v5": "V5",
+    "v6": "V6",
+    "m1": "M1",
+    "m2": "M2",
+    "m3": "M3",
+    "m4": "M4",
+    "k1": "K1",
+    "k2": "K2",
+    "k3": "K3",
+    "pro": "Pro",
+    "mini": "Mini",
+    "nano": "Nano",
+    "lite": "Lite",
+    "flash": "Flash",
+    "plus": "Plus",
+    "max": "Max",
+    "ultra": "Ultra",
+    "turbo": "Turbo",
+    "coder": "Coder",
+    "thinking": "Thinking",
+    "reasoning": "Reasoning",
+    "preview": "Preview",
+    "exp": "Exp",
+    "free": "Free",
+    "omni": "Omni",
+    "sora": "Sora",
+    "veo": "Veo",
+    "wan": "Wan",
+    "kling": "Kling",
+    "lyria": "Lyria",
+    "eleven": "Eleven",
+    "suno": "Suno",
+    "seedream": "Seedream",
+    "imagen": "Imagen",
+    "recraft": "Recraft",
+    "whisper": "Whisper",
+    "transcribe": "Transcribe",
+    "sonnet": "Sonnet",
+    "opus": "Opus",
+    "haiku": "Haiku",
+    "fable": "Fable",
+    "mythos": "Mythos",
+    "sol": "Sol",
+    "astra": "Astra",
+    "luna": "Luna",
+    "terra": "Terra",
+    "carbon": "Carbon",
+    "neon": "Neon",
+    "argon": "Argon",
+    "hydrogen": "Hydrogen",
+    "chat": "Chat",
+    "reasoner": "Reasoner",
+    "instruct": "Instruct",
+}
+
+_HYPHEN_VERSION_HEADS = {"GPT", "GLM", "o1", "o3", "o4"}
+_DOT_PAIR_FAMILIES = {"Claude", "Sonnet", "Opus", "Haiku", "Fable", "Mythos", "Large", "Small", "Medium"}
+
+
+def is_non_interactive_variant(model_id: str) -> bool:
+    """True for non-interactive gateway variants such as OpenRouter ``:batch``."""
+    return bool(_NON_INTERACTIVE_VARIANT_RE.search((model_id or "").strip()))
+
+
+def split_vendor_prefix(raw_name: str | None) -> tuple[str | None, str]:
+    """Split ``"Anthropic: Claude Fable 5.2"`` into ``("Anthropic", "Claude Fable 5.2")``.
+
+    Returns ``(None, stripped)`` when there is no vendor prefix."""
+    text = (raw_name or "").strip()
+    if not text:
+        return None, ""
+    m = _VENDOR_PREFIX_RE.match(text)
+    if m:
+        vendor, rest = m.group(1).strip(), m.group(2).strip()
+        if rest:
+            return vendor, rest
+    return None, text
+
+
+def _format_model_token(tok: str) -> str:
+    low = tok.lower()
+    if low in _MODEL_TOKEN_CASE:
+        return _MODEL_TOKEN_CASE[low]
+    # e.g. qwen3.6, qwen2.5, k3.1, v2.6
+    m = re.match(r"^([a-z]+)([0-9]+(?:\.[0-9]+)*)$", low)
+    if m:
+        head, ver = m.group(1), m.group(2)
+        if head in _MODEL_TOKEN_CASE:
+            return f"{_MODEL_TOKEN_CASE[head]}{ver}"
+        if len(head) == 1:
+            return f"{head.upper()}{ver}"
+        return f"{head.capitalize()}{ver}"
+    # e.g. 27b, 70b, 128k
+    if re.match(r"^\d+[bmk]$", low):
+        return low.upper()
+    if re.match(r"^\d+(?:\.\d+)*$", low):
+        return low
+    return tok[0].upper() + tok[1:] if tok else tok
+
+
+def humanize_model_id(model_id: str) -> str:
+    """Turn a raw model slug (``anthropic/claude-fable-5-2`` or ``gpt-6-sol``)
+    into a clean human-readable display name."""
+    s = (model_id or "").strip().lstrip("~")
+    if not s:
+        return ""
+    if "/" in s:
+        s = s.split("/", 1)[1]
+    tag = ""
+    if ":" in s:
+        s, raw_tag = s.split(":", 1)
+        raw_tag = raw_tag.strip().lower()
+        if raw_tag and raw_tag not in ("batch", "offline"):
+            tag = _format_model_token(raw_tag)
+    parts = [p for p in re.split(r"[-_]+", s) if p]
+    if not parts:
+        return model_id.strip()
+    formatted = [_format_model_token(p) for p in parts]
+    out: list[str] = []
+    i = 0
+    while i < len(formatted):
+        cur = formatted[i]
+        # GPT + 6 / 6.2 -> GPT-6 / GPT-6.2; GLM + 6.1 -> GLM-6.1
+        if cur in _HYPHEN_VERSION_HEADS and i + 1 < len(formatted) and re.match(r"^\d+(?:\.\d+)*$", formatted[i + 1]):
+            out.append(f"{cur}-{formatted[i + 1]}")
+            i += 2
+            continue
+        # Claude Fable + 5 + 2 -> 5.2 (two short single-digit numeric tokens after a family word)
+        if (
+            re.match(r"^\d{1,2}$", cur)
+            and i + 1 < len(formatted)
+            and re.match(r"^\d{1,2}$", formatted[i + 1])
+            and out
+            and any(w in _DOT_PAIR_FAMILIES for w in out)
+        ):
+            out.append(f"{cur}.{formatted[i + 1]}")
+            i += 2
+            continue
+        out.append(cur)
+        i += 1
+    result = " ".join(out)
+    return f"{result} ({tag})" if tag else result
+
+
+def clean_model_name(raw_name: str | None, model_id: str) -> str:
+    """Normalise a model's human-facing display title.
+
+    Strips redundant ``Vendor: `` prefixes from gateway listings and humanises
+    raw hyphenated IDs so every model card shows a clean Title Case name."""
+    _, stripped = split_vendor_prefix(raw_name)
+    if not stripped:
+        return humanize_model_id(model_id)
+    mid = (model_id or "").strip()
+    bare = mid.lstrip("~").split("/", 1)[-1]
+    if stripped.lower() in (mid.lower(), bare.lower()):
+        return humanize_model_id(model_id)
+    if _RAW_SLUG_RE.match(stripped) and ("-" in stripped or "_" in stripped or "/" in stripped):
+        return humanize_model_id(stripped)
+    return stripped
 
 
 def today_iso() -> str:
@@ -345,7 +544,7 @@ class ModelEntry:
             "canonical_id": canonical_model_id(self.id),
             "provider": self.provider,
             "modality": self.modality,
-            "name": self.name or self.discovered_name or self.id,
+            "name": clean_model_name(self.name or self.discovered_name, self.id),
             "status": self.status,
             "online": self.online,
             "harness": self.harness,
@@ -994,11 +1193,21 @@ class ModelCatalog:
             for cap, mod in (("files", "file"), ("audio_input", "audio")):
                 if (v := discovered_input(dm.extra, mod)) is not None:
                     caps[cap] = v
+            raw_vendor = None
+            clean_name = dm.display_name or dm.id
+            vendor_id = None
+            if provider == "openrouter":
+                raw_vendor, stripped_name = split_vendor_prefix(dm.display_name)
+                if stripped_name:
+                    clean_name = stripped_name
+                bare_slug = dm.id.lstrip("~")
+                if "/" in bare_slug:
+                    vendor_id = bare_slug.split("/", 1)[0]
             new_entry = ModelEntry(
                 id=dm.id,
                 provider=provider,
                 modality=modality,
-                name=dm.display_name or dm.id,
+                name=clean_model_name(clean_name, dm.id),
                 status="discovered",
                 pricing=pricing,
                 capabilities=caps,
@@ -1007,7 +1216,12 @@ class ModelCatalog:
                 harness=(self.providers.get(provider) or {}).get("harness"),
                 online=True,
                 discovered_name=dm.display_name,
-                snapshot=bool((_DATED_RE if "/" in dm.id else _SNAPSHOT_RE).search(dm.id)),
+                vendor=vendor_id,
+                vendor_label=raw_vendor,
+                snapshot=bool(
+                    (_DATED_RE if "/" in dm.id else _SNAPSHOT_RE).search(dm.id)
+                    or is_non_interactive_variant(dm.id)
+                ),
             )
             self._enrich_entry_from_models_dev(new_entry)
             self._entries[(provider, dm.id)] = new_entry

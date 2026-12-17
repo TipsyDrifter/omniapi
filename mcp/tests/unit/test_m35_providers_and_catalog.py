@@ -241,16 +241,21 @@ def test_harness_routing_for_six_new_providers(monkeypatch, tmp_path):
     assert opts_mm.env["ANTHROPIC_API_KEY"] == "k-minimax"
     assert "CLAUDE_CODE_EFFORT_LEVEL" not in opts_mm.env
 
-    # xAI / Qwen / Mistral have harness=None natively, and route via OpenRouter when harness="claude"
-    with pytest.raises(ValueError, match="no native agent harness"):
+    # xAI / Mistral have native harnesses (1.6-M4) and never silently rewrite to OpenRouter when harness="claude" is forced;
+    # callers must either use their native harness or explicitly pick an OpenRouter vendor/model id.
+    with pytest.raises(ValueError, match="PROVIDERS__XAI__API_KEY"):
         r.resolve(RunSpec(prompt="x", model="grok-4.7"))
     for model, expected_or in (
         ("grok-4.7", "x-ai/grok-4.7"),
-        ("qwen4-max", "qwen/qwen4-max"),
         ("mistral-large-4-0", "mistralai/mistral-large-4-0"),
     ):
-        spec = r.resolve(RunSpec(prompt="x", model=model, harness="claude"))
+        with pytest.raises(ValueError, match="without changing its billing provider"):
+            r.resolve(RunSpec(prompt="x", model=model, harness="claude"))
+        spec = r.resolve(RunSpec(prompt="x", model=expected_or, harness="claude"))
         assert (spec.harness, spec.endpoint, spec.resolved_model) == ("claude", "openrouter", expected_or)
+    # Qwen has its own official Anthropic-compatible direct endpoint, so forcing harness="claude" asks for qwen key (not OpenRouter)
+    with pytest.raises(ValueError, match="Provider 'qwen' is not configured"):
+        r.resolve(RunSpec(prompt="x", model="qwen4-max", harness="claude"))
 
 
 def test_effort_validation_codex_clamp_and_run_manager_meta(monkeypatch, tmp_path):
@@ -346,7 +351,7 @@ def test_catalog_canonical_id_efforts_and_deprecations():
         ("mistral-large-2512", "2027-04-30"),
     ):
         e = cat.get(mid)
-        assert e is not None and e.status == "deprecated" and e.shutdown == day, mid
+        assert e is not None and (e.base_status or e.status) == "deprecated" and e.shutdown == day, mid
 
     snap = cat.snapshot(modality="text")
     assert "leaderboards" in snap

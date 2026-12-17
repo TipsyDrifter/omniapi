@@ -157,7 +157,7 @@ export default function McpHub({ compact = false }: { compact?: boolean }) {
       <div className="mcp-hd">
         <div>
           <h5>
-            {compact ? "順手接上這台電腦的 Agent 工具" : "連接外部 Agent 工具"}
+            {compact ? "順手接上這台電腦的 Agent 工具" : "② 外部 Agent 工具箱接線"}
             <small>MCP</small>
           </h5>
           <p>
@@ -234,7 +234,7 @@ export default function McpHub({ compact = false }: { compact?: boolean }) {
               ? "適合不支援 HTTP MCP 的桌面端軟體（如舊版 Claude Desktop）；每次對話獨立啟動行程，作品與帳單仍寫入同一顆資料庫。"
               : tab === "url"
                 ? "在支援 Streamable HTTP 的工具裡選擇 HTTP 類型並貼上這個網址即可。"
-                : "優先推薦走 HTTP 連向常駐服務，看板、作品牆與費用會即時同步更新。"}
+                : "優先推薦走 HTTP 連向常駐服務，派工、作品牆與費用會即時同步更新。"}
           </small>
         </div>
       ) : null}

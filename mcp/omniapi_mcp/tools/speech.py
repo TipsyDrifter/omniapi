@@ -19,6 +19,7 @@ from ..catalog import catalog
 from ..capabilities.speech import (
     ElevenLabsProvider,
     GeminiSpeechProvider,
+    OmniPassSpeechProvider,
     OpenAITTSProvider,
     SpeechProvider,
 )
@@ -46,6 +47,7 @@ class SpeechTool:
         self.settings = settings
         self._providers: list[SpeechProvider] = []
         self._model_map: dict[str, SpeechProvider] = {}
+        self._pass_provider: Optional[OmniPassSpeechProvider] = None
         self._init_providers()
 
     def _register(self, provider: SpeechProvider) -> None:
@@ -101,6 +103,24 @@ class SpeechTool:
         # displaces the existing default model.
         self._init_gemini_provider()
 
+        # OmniAPI Pass speech channel (1.6-M5): kept separate for Pass-first + BYOK fallback
+        pass_cfg = getattr(self.settings, "omni_pass", None)
+        if pass_cfg and getattr(pass_cfg, "enabled", False) and getattr(pass_cfg, "code", ""):
+            try:
+                self._pass_provider = OmniPassSpeechProvider(
+                    ProviderConfig(
+                        api_key=pass_cfg.code,
+                        base_url=pass_cfg.base_url,
+                        timeout=pass_cfg.timeout,
+                        max_retries=pass_cfg.max_retries,
+                        enabled=pass_cfg.enabled,
+                    ),
+                    settings=self.settings,
+                )
+                logger.info("OmniAPI Pass speech channel initialized")
+            except Exception as e:
+                logger.error("Failed to init OmniAPI Pass speech channel: %s", e)
+
     @staticmethod
     def _looks_like_service_account(value: str) -> bool:
         """True when the configured secret is a credentials *file*, not a key.
@@ -143,10 +163,15 @@ class SpeechTool:
             logger.error("Failed to init Gemini TTS provider: %s", e)
 
     def _default_model(self) -> Optional[str]:
-        if not self._providers:
-            return None
+        from ..config.pass_channel import resolve_pass_speech_route
         from ..config.user_settings import default_model
 
+        if self._pass_provider is not None:
+            pr = resolve_pass_speech_route(None, self.settings)
+            if pr:
+                return pr[0]
+        if not self._providers:
+            return None
         preferred = default_model(self.settings, "speech")
         if preferred and preferred in self._model_map:
             return preferred
@@ -156,7 +181,10 @@ class SpeechTool:
         )
 
     def available_models(self) -> list[str]:
-        return sorted(self._model_map)
+        out = set(self._model_map)
+        if self._pass_provider is not None:
+            out |= self._pass_provider.get_supported_models()
+        return sorted(out)
 
     @staticmethod
     def _ext_for(output_format: str) -> str:
@@ -190,20 +218,7 @@ class SpeechTool:
         Gemini TTS only emits PCM, so it returns WAV (or raw PCM) regardless of
         the requested container.
         """
-        if not self._providers:
-            raise RuntimeError(
-                "No speech provider is configured. Set PROVIDERS__ELEVENLABS__API_KEY, "
-                "or use OpenAI TTS via PROVIDERS__OPENAI__API_KEY — with the matching "
-                "__ENABLED=true."
-            )
-
-        target_model = model or self._default_model()
-        provider = self._model_map.get(target_model)
-        if not provider:
-            raise RuntimeError(
-                f"No speech provider for model '{target_model}'. "
-                f"Available models: {self.available_models()}"
-            )
+        from ..config.pass_channel import PassExhaustedError, publish_pass_event, resolve_pass_speech_route
 
         extra: dict[str, Any] = {}
         if instructions is not None:
@@ -225,13 +240,70 @@ class SpeechTool:
         if enable_logging is not None:
             extra["enable_logging"] = enable_logging
 
-        result = await provider.synthesize(
-            text,
-            voice=voice,
-            model=target_model,
-            output_format=output_format,
-            **extra,
-        )
+        pass_route = resolve_pass_speech_route(model, self.settings) if self._pass_provider is not None else None
+        using_pass = bool(pass_route and self._pass_provider is not None)
+        pass_fallback = False
+
+        if using_pass and self._pass_provider is not None and pass_route is not None:
+            target_model, pass_upstream = pass_route
+            provider: SpeechProvider = self._pass_provider
+            try:
+                result = await self._pass_provider.synthesize(
+                    text,
+                    voice=voice,
+                    model=target_model,
+                    output_format=output_format,
+                    _pass_provider=pass_upstream,
+                    **extra,
+                )
+            except PassExhaustedError:
+                fb_model = model or (
+                    getattr(self._providers[0], "DEFAULT_MODEL", None) if self._providers else None
+                )
+                fb_prov = self._model_map.get(fb_model) if fb_model else None
+                if not fb_prov and self._providers:
+                    fb_prov = self._providers[0]
+                    fb_model = getattr(fb_prov, "DEFAULT_MODEL", None) or next(iter(fb_prov.get_supported_models()), None)
+                if not fb_prov or not fb_model:
+                    raise
+                target_model = fb_model
+                provider = fb_prov
+                using_pass = False
+                pass_fallback = True
+                publish_pass_event(
+                    self.settings,
+                    "pass.fallback",
+                    {"modality": "speech", "provider": provider.name, "model": target_model},
+                )
+                result = await provider.synthesize(
+                    text,
+                    voice=voice,
+                    model=target_model,
+                    output_format=output_format,
+                    **extra,
+                )
+        else:
+            if not self._providers:
+                raise RuntimeError(
+                    "No speech provider is configured. Set PROVIDERS__ELEVENLABS__API_KEY, "
+                    "or use OpenAI TTS via PROVIDERS__OPENAI__API_KEY — with the matching "
+                    "__ENABLED=true, or activate an OmniAPI Pass plan with speech unlocked."
+                )
+            target_model = model or self._default_model()
+            byok_provider = self._model_map.get(target_model)
+            if not byok_provider:
+                raise RuntimeError(
+                    f"No speech provider for model '{target_model}'. "
+                    f"Available models: {self.available_models()}"
+                )
+            provider = byok_provider
+            result = await provider.synthesize(
+                text,
+                voice=voice,
+                model=target_model,
+                output_format=output_format,
+                **extra,
+            )
 
         ext = self._ext_for(result.output_format or output_format)
         now = datetime.now(timezone.utc)
@@ -266,6 +338,8 @@ class SpeechTool:
             "voice_id": result.metadata.get("voice_id"),
             "output_format": result.output_format,
             "bytes": len(result.audio_data),
+            **({"via_pass": True} if using_pass else {}),
+            **({"pass_fallback": True} if pass_fallback else {}),
             **cost,
         }
 
@@ -273,3 +347,5 @@ class SpeechTool:
         for provider in self._providers:
             if hasattr(provider, "close"):
                 await provider.close()
+        if self._pass_provider is not None:
+            await self._pass_provider.close()

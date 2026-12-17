@@ -365,3 +365,195 @@ class OpenAIWhisperProvider(TranscriptionProvider):
             await self.client.close()
         except Exception:
             pass
+
+
+class OmniPassTranscriptionProvider(TranscriptionProvider):
+    """Audio transcription via OmniAPI Pass universal gateway (``POST /audio/transcriptions``)."""
+
+    DEFAULT_MODEL = "gpt-transcribe"
+
+    def __init__(self, config: ProviderConfig, settings: Any = None):
+        import httpx
+
+        super().__init__(config)
+        self.name = "omni_pass"
+        self._settings = settings
+        self._base_url = (config.base_url or "").rstrip("/")
+        self._client = httpx.AsyncClient(timeout=httpx.Timeout(config.timeout, connect=15.0))
+
+    def get_supported_models(self) -> set[str]:
+        from ..catalog import catalog
+        from ..config.pass_channel import DEFAULT_PASS_MODELS, is_pass_usable, pass_model_callable, pass_state_for
+
+        if not is_pass_usable(self._settings, "transcription"):
+            return set()
+        out = {e.id for e in catalog.models(modality="transcription") if pass_model_callable(e, self._settings)}
+        state = pass_state_for(self._settings) or {}
+        defs = state.get("default_models") or DEFAULT_PASS_MODELS
+        if defs.get("transcription"):
+            out.add(defs["transcription"])
+        return out
+
+    async def transcribe(
+        self,
+        model: str,
+        audio_bytes: bytes,
+        filename: str = "audio.mp3",
+        *,
+        language: str | None = None,
+        prompt: str | None = None,
+        response_format: str = "text",
+        temperature: float | None = None,
+        timestamp_granularities: list[str] | None = None,
+        chunking_strategy: Any = None,
+        include: list[str] | None = None,
+        known_speaker_names: list[str] | None = None,
+        known_speaker_references: list[str] | None = None,
+        **kwargs: Any,
+    ) -> TranscriptionResult:
+        import httpx
+        from ..config.pass_channel import (
+            PassExhaustedError,
+            PassModalityBlockedError,
+            mark_exhausted,
+            pass_route_url,
+            publish_pass_event,
+            record_sandbox_spend,
+            resolve_pass_transcription_route,
+            sync_quota_from_headers,
+        )
+        from ..devmode import offline
+
+        upstream_provider = kwargs.pop("_pass_provider", None)
+        target_model = model or self.DEFAULT_MODEL
+        if not upstream_provider and self._settings is not None:
+            r = resolve_pass_transcription_route(target_model, self._settings)
+            if r:
+                target_model, upstream_provider = r
+
+        if offline():
+            cost = 0.0060
+            record_sandbox_spend(self.config.api_key, self._base_url, cost)
+            if self._settings is not None:
+                publish_pass_event(self._settings, "pass.updated")
+            return TranscriptionResult(
+                text=f"【OmniAPI Pass 離線沙盒轉錄 · {target_model}】已接收音訊檔案 {filename}（{len(audio_bytes)} bytes）。",
+                metadata={
+                    "provider": self.name,
+                    "via_pass": True,
+                    "simulated": True,
+                    "upstream_provider": upstream_provider or "openai",
+                    "model": target_model,
+                    "response_format": response_format,
+                    "requested_language": language,
+                    "cost_usd": cost,
+                },
+            )
+
+        data: dict[str, Any] = {"model": target_model, "response_format": response_format}
+        if language:
+            data["language"] = language
+        if prompt:
+            data["prompt"] = prompt
+        if temperature is not None:
+            data["temperature"] = str(temperature)
+        if timestamp_granularities:
+            data["timestamp_granularities[]"] = timestamp_granularities
+        headers = {
+            "Authorization": f"Bearer {self.config.api_key}",
+            "X-Title": "OmniAPI",
+        }
+        if upstream_provider:
+            headers["X-OmniAPI-Pass-Provider"] = str(upstream_provider)
+        url = (
+            pass_route_url(self._settings, "transcription")
+            if self._settings is not None
+            else f"{self._base_url}/audio/transcriptions"
+        )
+
+        try:
+            resp = await self._client.post(
+                url,
+                data=data,
+                files={"file": (filename or "audio.mp3", audio_bytes, "application/octet-stream")},
+                headers=headers,
+            )
+        except httpx.TimeoutException as e:
+            raise ProviderError(
+                f"OmniAPI Pass timed out transcribing with {target_model}: {e}",
+                provider_name=self.name,
+                error_code="TIMEOUT",
+                error_kind="timeout",
+            ) from e
+        except httpx.HTTPError as e:
+            raise ProviderError(
+                f"Could not connect to OmniAPI Pass transcription endpoint: {type(e).__name__}: {e}",
+                provider_name=self.name,
+                error_code="CONNECTION",
+                error_kind="unavailable",
+            ) from e
+
+        updated = sync_quota_from_headers(self.config.api_key, self._base_url, resp.headers)
+        if resp.status_code == 402:
+            mark_exhausted(self.config.api_key, self._base_url)
+            if self._settings is not None:
+                publish_pass_event(self._settings, "pass.updated")
+            raise PassExhaustedError("這組試玩邀請碼的體驗額度已用完")
+        if updated is not None and self._settings is not None:
+            publish_pass_event(self._settings, "pass.updated")
+        if resp.status_code == 403:
+            try:
+                err = (resp.json() or {}).get("error") or {}
+                code = str(err.get("code") or "").lower() if isinstance(err, dict) else ""
+                if "modality" in code or "model_not_allowed" in code:
+                    raise PassModalityBlockedError("transcription", str(err.get("message") or ""))
+            except PassModalityBlockedError:
+                raise
+            except ValueError:
+                pass
+        if resp.status_code >= 400:
+            raise ProviderError(
+                f"OmniAPI Pass transcription failed (HTTP {resp.status_code}): {resp.text[:300]}",
+                provider_name=self.name,
+                error_code=f"HTTP_{resp.status_code}",
+            )
+
+        ctype = (resp.headers.get("content-type") or "").lower()
+        segments = words = logprobs = raw = None
+        meta_extra: dict[str, Any] = {}
+        if "json" in ctype:
+            payload = resp.json()
+            text = str(payload.get("text") or "")
+            segments = payload.get("segments")
+            words = payload.get("words")
+            logprobs = payload.get("logprobs")
+            raw = payload
+            meta_extra = {"language": payload.get("language"), "duration": payload.get("duration")}
+            usage = payload.get("usage")
+            if isinstance(usage, dict) and isinstance(usage.get("cost"), (int, float)):
+                meta_extra["cost_usd"] = float(usage["cost"])
+        else:
+            text = resp.text
+
+        return TranscriptionResult(
+            text=text,
+            metadata={
+                "model": target_model,
+                "provider": self.name,
+                "via_pass": True,
+                "upstream_provider": upstream_provider,
+                "response_format": response_format,
+                "requested_language": language,
+                **meta_extra,
+            },
+            segments=segments,
+            words=words,
+            logprobs=logprobs,
+            provider_response=raw,
+        )
+
+    async def close(self) -> None:
+        try:
+            await self._client.aclose()
+        except Exception:
+            pass

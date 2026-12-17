@@ -28,6 +28,7 @@ from ..capabilities.music import (
     ElevenLabsMusicProvider,
     MusicProvider,
     MusicResult,
+    OmniPassMusicProvider,
     SunoProvider,
 )
 from ..config.settings import Settings
@@ -146,6 +147,7 @@ class MusicGenerationTool:
         self.settings = settings
         self._providers: list[MusicProvider] = []
         self._model_map: dict[str, MusicProvider] = {}
+        self._pass_provider: Optional[OmniPassMusicProvider] = None
         self._init_providers()
 
     def _register(self, provider: MusicProvider) -> None:
@@ -222,11 +224,34 @@ class MusicGenerationTool:
             except Exception as e:
                 logger.error("Failed to init Lyria provider: %s", e)
 
+        # OmniAPI Pass music channel (1.6-M5)
+        pass_cfg = getattr(self.settings, "omni_pass", None)
+        if pass_cfg and getattr(pass_cfg, "enabled", False) and getattr(pass_cfg, "code", ""):
+            try:
+                self._pass_provider = OmniPassMusicProvider(
+                    ProviderConfig(
+                        api_key=pass_cfg.code,
+                        base_url=pass_cfg.base_url,
+                        timeout=pass_cfg.timeout,
+                        max_retries=pass_cfg.max_retries,
+                        enabled=pass_cfg.enabled,
+                    ),
+                    settings=self.settings,
+                )
+                logger.info("OmniAPI Pass music channel initialized")
+            except Exception as e:
+                logger.error("Failed to init OmniAPI Pass music channel: %s", e)
+
     def _default_model(self) -> Optional[str]:
-        if not self._providers:
-            return None
+        from ..config.pass_channel import resolve_pass_music_route
         from ..config.user_settings import default_model
 
+        if self._pass_provider is not None:
+            pr = resolve_pass_music_route(None, self.settings)
+            if pr:
+                return pr[0]
+        if not self._providers:
+            return None
         preferred = default_model(getattr(self, "settings", None), "music")
         if preferred and preferred in self._model_map:
             return preferred
@@ -236,7 +261,10 @@ class MusicGenerationTool:
         )
 
     def available_models(self) -> list[str]:
-        return sorted(self._model_map)
+        out = set(self._model_map)
+        if self._pass_provider is not None:
+            out |= self._pass_provider.get_supported_models()
+        return sorted(out)
 
     def _suno(self) -> SunoProvider:
         """Return the Suno provider, or raise if kie.ai isn't configured."""
@@ -332,20 +360,7 @@ class MusicGenerationTool:
         **kwargs: Any,
     ) -> dict[str, Any]:
         """Generate music from a text description; save it and return the path."""
-        if not self._providers:
-            raise RuntimeError(
-                "No music provider is configured. Set PROVIDERS__ELEVENLABS__API_KEY "
-                "(ElevenLabs Music) or PROVIDERS__KIE__API_KEY (Suno via kie.ai) — "
-                "with the matching __ENABLED=true."
-            )
-
-        target_model = model or self._default_model()
-        provider = self._model_map.get(target_model)
-        if not provider:
-            raise RuntimeError(
-                f"No music provider for model '{target_model}'. "
-                f"Available models: {self.available_models()}"
-            )
+        from ..config.pass_channel import PassExhaustedError, publish_pass_event, resolve_pass_music_route
 
         extra: dict[str, Any] = dict(kwargs)
         if music_length_ms is not None:
@@ -361,14 +376,73 @@ class MusicGenerationTool:
         if negative_tags is not None:
             extra["negativeTags"] = negative_tags
 
-        result = await provider.generate(
-            prompt,
-            model=target_model,
-            instrumental=instrumental,
-            output_format=output_format,
-            **extra,
-        )
-        return await self._audio_result(result)
+        pass_route = resolve_pass_music_route(model, self.settings) if self._pass_provider is not None else None
+        using_pass = bool(pass_route and self._pass_provider is not None)
+        pass_fallback = False
+
+        if using_pass and self._pass_provider is not None and pass_route is not None:
+            target_model, pass_upstream = pass_route
+            try:
+                result = await self._pass_provider.generate(
+                    prompt,
+                    model=target_model,
+                    instrumental=instrumental,
+                    output_format=output_format,
+                    _pass_provider=pass_upstream,
+                    **extra,
+                )
+            except PassExhaustedError:
+                fb_model = model or (
+                    getattr(self._providers[0], "DEFAULT_MODEL", None) if self._providers else None
+                )
+                fb_prov = self._model_map.get(fb_model) if fb_model else None
+                if not fb_prov and self._providers:
+                    fb_prov = self._providers[0]
+                    fb_model = getattr(fb_prov, "DEFAULT_MODEL", None) or next(iter(fb_prov.get_supported_models()), None)
+                if not fb_prov or not fb_model:
+                    raise
+                target_model = fb_model
+                using_pass = False
+                pass_fallback = True
+                publish_pass_event(
+                    self.settings,
+                    "pass.fallback",
+                    {"modality": "music", "provider": fb_prov.name, "model": target_model},
+                )
+                result = await fb_prov.generate(
+                    prompt,
+                    model=target_model,
+                    instrumental=instrumental,
+                    output_format=output_format,
+                    **extra,
+                )
+        else:
+            if not self._providers:
+                raise RuntimeError(
+                    "No music provider is configured. Set PROVIDERS__ELEVENLABS__API_KEY "
+                    "(ElevenLabs Music) or PROVIDERS__KIE__API_KEY (Suno via kie.ai) — "
+                    "with the matching __ENABLED=true, or activate an OmniAPI Pass plan with music unlocked."
+                )
+            target_model = model or self._default_model()
+            provider = self._model_map.get(target_model)
+            if not provider:
+                raise RuntimeError(
+                    f"No music provider for model '{target_model}'. "
+                    f"Available models: {self.available_models()}"
+                )
+            result = await provider.generate(
+                prompt,
+                model=target_model,
+                instrumental=instrumental,
+                output_format=output_format,
+                **extra,
+            )
+        out = await self._audio_result(result)
+        if using_pass:
+            out["via_pass"] = True
+        if pass_fallback:
+            out["pass_fallback"] = True
+        return out
 
     # ---- Suno-only operations -------------------------------------------
 
@@ -845,3 +919,5 @@ class MusicGenerationTool:
         for provider in self._providers:
             if hasattr(provider, "close"):
                 await provider.close()
+        if self._pass_provider is not None:
+            await self._pass_provider.close()

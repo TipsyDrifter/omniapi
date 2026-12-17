@@ -70,6 +70,9 @@ def sync_process_path() -> dict[str, Any]:
     local_bin = Path.home() / ".local" / "bin"
     if local_bin.is_dir():
         candidates.append(str(local_bin))
+    for vendor_bin in (Path.home() / ".grok" / "bin", Path.home() / ".kimi-code" / "bin", Path.home() / ".qwen" / "bin"):
+        if vendor_bin.is_dir():
+            candidates.append(str(vendor_bin))
     candidates.append(str(data_home() / "bin"))
 
     for raw in candidates:
@@ -150,6 +153,34 @@ def _build_command(tool_id: str) -> list[str]:
         if os.name == "nt":
             return ["cmd", "/c", "npm", "install", "-g", "@google/gemini-cli"]
         return ["npm", "install", "-g", "@google/gemini-cli"]
+    if tool_id == "qwen_cli":
+        if os.name == "nt":
+            return ["cmd", "/c", "npm", "install", "-g", "@qwen-code/qwen-code"]
+        return ["npm", "install", "-g", "@qwen-code/qwen-code"]
+    if tool_id == "kimi_cli":
+        if os.name == "nt":
+            return [
+                "powershell.exe",
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-Command",
+                "irm https://code.kimi.com/kimi-code/install.ps1 | iex",
+            ]
+        return ["bash", "-lc", "curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash"]
+    if tool_id == "vibe_cli":
+        return ["uv", "tool", "install", "mistral-vibe"]
+    if tool_id == "grok_cli":
+        if os.name == "nt":
+            return [
+                "powershell.exe",
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-Command",
+                "irm https://x.ai/cli/install.ps1 | iex",
+            ]
+        return ["bash", "-lc", "curl -fsSL https://x.ai/cli/install.sh | bash"]
     if tool_id == "node":
         return [
             "winget",
@@ -256,10 +287,18 @@ class ToolInstaller:
                 reason="offline",
             )
 
-        if tool_id in ("codex", "gemini_cli"):
+        if tool_id in ("codex", "gemini_cli", "qwen_cli"):
             sync_process_path()
             if not which_cli("npm"):
                 msg = "找不到 npm，請先安裝 Node.js 後再安裝此工具"
+                self._set_job(tool_id, state="error", message=msg, finished_at=time.time())
+                await self._publish(tool_id, "error", msg)
+                raise ToolInstallError(msg, status=409, reason="missing_dependency")
+
+        if tool_id == "vibe_cli":
+            sync_process_path()
+            if not which_cli("uv"):
+                msg = "找不到 uv，請先安裝 uv（irm https://astral.sh/uv/install.ps1 | iex）後再安裝 Mistral Vibe"
                 self._set_job(tool_id, state="error", message=msg, finished_at=time.time())
                 await self._publish(tool_id, "error", msg)
                 raise ToolInstallError(msg, status=409, reason="missing_dependency")

@@ -67,6 +67,9 @@
 
   --accent-num: #1c1d20;
   --accent-calm: #575a61;
+  --live-ink: #1c1d20;
+  --live-on: #f5f5f4;
+  --live-chip-bg: var(--paper);
 
   --riso-pink: #b85448;
   --riso-blue: #386b99;
@@ -99,6 +102,9 @@
 
   --accent-num: #e3e5e8;
   --accent-calm: #969ba4;
+  --live-ink: #e3e5e8;
+  --live-on: #17181b;
+  --live-chip-bg: var(--paper);
 
   --riso-pink: #d47468;
   --riso-blue: #6499c7;

@@ -140,7 +140,7 @@ class TextTool:
         return self._providers[0].DEFAULT_MODEL
 
     def available_models(self) -> list[str]:
-        from ..config.pass_channel import DEFAULT_PASS_MODELS, is_pass_usable, pass_state_for
+        from ..config.pass_channel import DEFAULT_PASS_MODELS, is_pass_usable, pass_model_callable, pass_state_for
 
         out: set[str] = set()
         for p in self._providers:
@@ -152,8 +152,10 @@ class TextTool:
                 if defs.get(tier):
                     out.add(defs[tier])
             for m in state.get("allowed_models") or []:
-                if "/" in m:
-                    out.add(m)
+                out.add(m)
+            for entry in catalog.models(modality="text", include_snapshots=False):
+                if pass_model_callable(entry, self.settings):
+                    out.add(entry.id)
         return sorted(out)
 
     def available_providers(self) -> list[str]:
@@ -164,12 +166,16 @@ class TextTool:
             out.insert(0, self._pass_provider.PROVIDER_KEY)
         return out
 
-    def _pass_target(self, model: Optional[str]) -> Optional[str]:
-        from ..config.pass_channel import resolve_pass_text_model
+    def _pass_route(self, model: Optional[str]) -> Optional[tuple[str, str]]:
+        from ..config.pass_channel import resolve_pass_text_route
 
         if self._pass_provider is None:
             return None
-        return resolve_pass_text_model(model, self.settings)
+        return resolve_pass_text_route(model, self.settings)
+
+    def _pass_target(self, model: Optional[str]) -> Optional[str]:
+        r = self._pass_route(model)
+        return r[0] if r else None
 
     def _byok_route_optional(self, model: Optional[str], *, strict: bool) -> Optional[tuple[str, TextProvider]]:
         """Resolve ``model`` against BYOK providers only, returning None if unavailable."""
@@ -227,12 +233,15 @@ class TextTool:
             messages.append({"role": "user", "content": prompt or ""})
         clean = {k: v for k, v in params.items() if v is not None}
 
-        # Pass-first routing (1.5-M4): use OmniAPI Pass whenever usable; on 402 fall back to BYOK
-        pass_model = self._pass_target(model)
+        # Pass-first routing (1.5-M4 → 1.6-M5): use OmniAPI Pass whenever usable; on 402 fall back to BYOK
+        pass_route = self._pass_route(model)
+        pass_model = pass_route[0] if pass_route else None
+        pass_upstream = pass_route[1] if pass_route else None
         pass_fallback = False
         if pass_model and self._pass_provider is not None:
             try:
-                result = await self._pass_provider.complete(pass_model, messages, **clean)
+                pass_params = {**clean, **({"_pass_provider": pass_upstream} if pass_upstream else {})}
+                result = await self._pass_provider.complete(pass_model, messages, **pass_params)
                 cost = result.cost_usd
                 if cost is None:
                     cost = catalog.estimate_text_cost(pass_model, result.usage)
@@ -367,12 +376,16 @@ class TextTool:
 
         target_model, provider = self.route(model)
         clean = {k: v for k, v in params.items() if v is not None}
+        if provider is self._pass_provider:
+            pr = self._pass_route(model)
+            if pr and pr[1]:
+                clean["_pass_provider"] = pr[1]
         pass_fallback = False
         emitted = False
 
-        async def _consume(t_model: str, prov: TextProvider):
+        async def _consume(t_model: str, prov: TextProvider, call_params: dict[str, Any]):
             nonlocal emitted
-            async for piece in prov.stream(t_model, messages, **clean):
+            async for piece in prov.stream(t_model, messages, **call_params):
                 if piece.get("type") != "done":
                     emitted = True
                     yield piece
@@ -398,7 +411,7 @@ class TextTool:
                 }
 
         try:
-            async for item in _consume(target_model, provider):
+            async for item in _consume(target_model, provider, clean):
                 yield item
         except PassExhaustedError:
             if emitted or provider is not self._pass_provider:
@@ -412,7 +425,8 @@ class TextTool:
                 "pass.fallback",
                 {"modality": "text", "provider": byok[1].PROVIDER_KEY, "model": byok[0]},
             )
-            async for item in _consume(byok[0], byok[1]):
+            byok_params = {k: v for k, v in clean.items() if k != "_pass_provider"}
+            async for item in _consume(byok[0], byok[1], byok_params):
                 yield item
 
     async def close(self) -> None:

@@ -1,15 +1,15 @@
 ---
 name: omniapi
-description: 透過 OmniAPI MCP（omniapi-mcp 工具組）呼叫外部 AI 模型：生圖／改圖（gpt-image、Nano Banana、經 OpenRouter 的 FLUX／Seedream／Grok Imagine／Qwen 等）、語音轉錄、單次文字生成與多輪聊天（GPT-6／GPT-5.x／Claude／Gemini／DeepSeek／OpenRouter，可用等級別名 cheap／standard／strong）、TTS 語音合成、音樂生成（Suno V6／ElevenLabs Music／Google Lyria）、短影片生成（generate_video：文生影片、首幀／尾幀圖生影片，有每支花費上限），以及把任務派給 headless agent（run_agent：Claude Code／Codex／Gemini CLI）。呼叫任何 omniapi-mcp 工具前先讀本 skill 挑對工具、模型與參數。觸發：用 omniapi、生圖、改圖、FLUX、Seedream、轉錄、字幕、問 GPT-6、問 GPT-5、問 Claude、問 Gemini、問 DeepSeek、等級 cheap／standard／strong、列模型清單、TTS、語音合成、配音、生音樂、作曲、寫歌、Suno、Lyria、人聲分離、影片、生影片、做影片、圖生影片、generate_video、呼叫外部模型、跟外部模型聊天、chat、派工、run_agent、外部 agent、omni run、omni chat。影片剪輯、延長、對嘴、變聲與程式化動畫不在範圍內。
+description: 透過 OmniAPI MCP（omniapi-mcp 工具組）呼叫外部 AI 模型：生圖／改圖（gpt-image、Nano Banana、經 OpenRouter 的 FLUX／Seedream／Grok Imagine／Qwen 等）、語音轉錄、單次文字生成與多輪聊天（13 家供應商直連與 OpenRouter，可用等級別名 cheap／standard／strong）、TTS 語音合成、音樂生成（Suno V6／ElevenLabs Music／Google Lyria）、短影片生成（generate_video：文生影片、首幀／尾幀圖生影片，有每支花費上限），以及把任務派給官方 headless agent（run_agent：Claude Code／Codex／Gemini CLI／Qwen Code／Kimi Code／Mistral Vibe／Grok Build，支援智慧兜底）。呼叫任何 omniapi-mcp 工具前先讀本 skill 挑對工具、模型與參數。觸發：用 omniapi、生圖、改圖、FLUX、Seedream、轉錄、字幕、問 GPT-6、問 GPT-5、問 Claude、問 Gemini、問 DeepSeek、問 Grok、問 Kimi、問 Qwen、等級 cheap／standard／strong、列模型清單、TTS、語音合成、配音、生音樂、作曲、寫歌、Suno、Lyria、人聲分離、影片、生影片、做影片、圖生影片、generate_video、呼叫外部模型、跟外部模型聊天、chat、派工、run_agent、外部 agent、omni run、omni chat。影片剪輯、延長、對嘴、變聲與程式化動畫不在範圍內。
 ---
 
 # OmniAPI MCP — 使用指南
 
-一台統一的本地 MCP 伺服器（`omniapi-mcp`，在 Claude Code 前綴為 `mcp__omniapi-mcp__*`，在 Antigravity / Cursor 等工具為 `omniapi-mcp`），把 **6 種能力**（圖、轉錄、文字、語音、音樂、短影片）加上派工與聊天收進 **20 個工具**，背後路由到 OpenAI / Anthropic / Google / DeepSeek / OpenRouter / ElevenLabs / Suno(kie.ai)。
+一台統一的本地 MCP 伺服器（`omniapi-mcp`，在 Claude Code 前綴為 `mcp__omniapi-mcp__*`，在 Antigravity / Cursor 等工具為 `omniapi-mcp`），把 **6 種能力**（圖、轉錄、文字、語音、音樂、短影片）加上派工與聊天收進 **20 個工具**，背後路由到 13 家原廠直連（OpenAI / Anthropic / Google / DeepSeek / xAI / MiniMax / Moonshot / Z.ai / Qwen / Mistral / OpenRouter / ElevenLabs / Suno via kie.ai）與選配的 OmniAPI Pass 體驗通道。
 
 > 動手前用 `list_available_models(modality=...)` 看**當前**可用模型；本檔寫的模型名、別名對應、棄用日跟它不一致時，以它為準。
 
-> 🖥 **這些工具背後是一個常駐服務**（`http://127.0.0.1:7788`）。工具整組叫不到（連線被拒）＝服務沒在跑：裝了桌面版的請使用者從開始功能表打開 OmniAPI（或在系統匣選「重啟服務」）；用 zip 裝的請使用者在 `mcp/` 下執行 `uv run omni serve`。之後重新連線 MCP。同一個服務也有網頁：看板 `http://127.0.0.1:7788/`、聊天 `/chat`、費用 `/costs`、模型 `/models`、設定 `/settings`——派工和聊天做的事都會出現在那裡。
+> 🖥 **這些工具背後是一個常駐服務**（`http://127.0.0.1:7788`）。工具整組叫不到（連線被拒）＝服務沒在跑：裝了桌面版的請使用者從開始功能表打開 OmniAPI（或在系統匣選「重啟服務」）；用 zip 裝的請使用者在 `mcp/` 下執行 `uv run omni serve`。之後重新連線 MCP。同一個服務也有網頁：首頁 `http://127.0.0.1:7788/`、派工 `/dispatch`、聊天 `/chat`、生成 `/make`、作品 `/works`、費用 `/costs`、模型 `/models`、設定 `/settings`——派工和聊天做的事都會出現在那裡。
 
 > ⏱ **長任務會回「取件單」**：生成類工具（尤其 Suno 音樂、高品質/4K 圖）若跑超過 ~45 秒，會回 `{status:"running", task_id:"..."}` 而非結果——這是為了避開 client 的 ~60 秒硬 timeout（Desktop/Cowork 尤其）。拿到取件單就用 `get_job_result(task_id)` 領成品；若 status 仍 running，等 ~20–30 秒再領（影片：等一兩分鐘再領）。快的工具（文字、低品質圖、ElevenLabs）直接回結果、不會有取件單。**影片幾乎一定回取件單**（`task_id` 是 `video_…`），而且這張取件單在服務重啟後照樣領得到。
 
@@ -248,7 +248,7 @@ mcp__omniapi-mcp__edit_music(action="separate_vocals", task_id="...", audio_id="
 
 ## 7️⃣ 派工（agent run）— `run_agent` / `get_run` / `list_runs` / `cancel_run`
 
-把任務交給**有工具的 headless agent**（Read／Write／Edit／Bash，在指定 cwd 裡幹活）。原廠 harness 自動路由：DeepSeek／Claude／OpenRouter 模型走 Claude Code、OpenAI 走 Codex CLI、Google 走 Gemini CLI。
+把任務交給**有工具的官方 headless agent**（Read／Write／Edit／Bash，在指定 cwd 裡幹活）。原廠 harness 自動路由並支援智慧兜底：Claude／DeepSeek／MiniMax／Z.ai／OpenRouter 走 `claude`（Claude Code）、OpenAI 走 `codex`（Codex CLI）、Google 走 `gemini`（Gemini CLI）、Qwen 優先走 `qwen`（Qwen Code CLI，未裝時自動退回 `claude` 百煉官方相容端點）、Moonshot 優先走 `kimi`（Kimi Code CLI，未裝時自動退回 `claude` 官方相容端點）、Mistral 走 `vibe`（Mistral Vibe CLI）、xAI 走 `grok`（Grok Build CLI）。
 
 > ⚠️ 派工會花使用者的錢、也會真的改檔案。使用者沒有明確要求派給外部 agent 時，不要主動用 `run_agent`。
 
@@ -258,7 +258,7 @@ mcp__omniapi-mcp__edit_music(action="separate_vocals", task_id="...", audio_id="
 - **續接**：`run_agent(task="再補第 3 點", resume_run_id=<舊 run>)` 在同一個 harness session 裡接著做（三個 harness 都支援）。
 - 預設權限 acceptEdits＋Bash／WebFetch／搜尋 MCP（DuckDuckGo＋Tavily）；`yolo=true` 才跳過所有確認。分身不載入主 session 的 hooks——派工前先確認目標檔沒被其他 session 認領。
 - **計費**：Claude 模型預設走使用者的 Claude Code 訂閱登入（不按 token 計費）；`billing="api"` 才用 Anthropic API key 扣款——只有使用者明說要用 API 時才給。其他供應商一律用 API key。
-- **在哪裡看**：看板 `http://127.0.0.1:7788/`；單筆頁 `http://127.0.0.1:7788/runs/<run_id>`（完整活動流，也能在網頁上追問、中止）。回報時把單筆頁的網址附給使用者。
+- **在哪裡看**：派工工作台 `http://127.0.0.1:7788/dispatch`；單筆頁 `http://127.0.0.1:7788/runs/<run_id>`（完整活動流，也能在網頁上追問、中止）。回報時把單筆頁的網址附給使用者。
 
 ```
 mcp__omniapi-mcp__run_agent(task="查證以下三點…每點附 URL、引文、日期，寫到 notes/查證結果.md", model="cheap", cwd="C:/proj", title="查證 x", dispatcher="這段對話的標題")

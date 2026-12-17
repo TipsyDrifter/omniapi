@@ -2,14 +2,16 @@ import { Fragment, useCallback, useMemo } from "react";
 import type { ModelEntry, ModelsResponse } from "@/api/types";
 import { EFFORT_INFO } from "@/lib/catalog";
 import { harnessClass, harnessName } from "@/lib/format";
-import { ModelFilterBar, RankBadge, TEXT_CAPS, VendorHead, useModelFilter } from "@/components/ModelFilterBar";
+import { channelLabel, cleanModelName } from "@/lib/modelDisplay";
+import { ChannelSwitch, FavoriteStar, ModelCard } from "@/components/ModelCard";
+import { ModelFilterBar, TEXT_CAPS, VendorHead, useModelFilter } from "@/components/ModelFilterBar";
+import { recordRecentModel } from "@/store/settings";
 import { Field } from "./Field";
 import { TIERS, fmtPricing, type ModelSel } from "./draft";
 
 const MAX_ROWS = 200;
 
-
-/* 模型（M5-b）：三顆等級鈕＋可搜尋清單；replay 時整塊停用 */
+/* 模型（雙層名片一統＋旁路通道切換＋★最愛與高視野）；replay 時整塊停用 */
 export function ModelPicker(props: {
   data: ModelsResponse | null;
   list: ModelEntry[];
@@ -29,10 +31,22 @@ export function ModelPicker(props: {
   effort?: string;
   onEffort?: (v: string) => void;
   effortOptions?: string[];
+  /** 精簡上彈窗模式（聊天貼底換模型）：收斂廠商晶片數讓清單獲得最大高度 */
+  compact?: boolean;
 }) {
-  const { data, list, idx, error, sel, onSel, longtail, onLongtail, replay, resolved, harnessMarks = true, effort = "", onEffort, effortOptions } = props;
-  // 篩選列（components/ModelFilterBar）：預設去重、上榜熱門排前、其餘依品牌分段；「顯示全部」＝加上未整理與跨通道重複項
-  const usable = useCallback((m: ModelEntry) => m.online !== false && (data?.providers?.[m.provider]?.configured ?? true) !== false, [data]);
+  const { data, list, idx, error, sel, onSel, longtail, onLongtail, replay, resolved, harnessMarks = true, effort = "", onEffort, effortOptions, compact = false } = props;
+  // 篩選列：預設去重、★最愛＋最近使用＋AA 熱門排前、其餘依品牌分段；「顯示全部」＝加上未整理與跨通道重複項
+  // 僅填邀請碼無個人 Key 時：聊天（!harnessMarks）凡 via_pass 皆點亮；派工（harnessMarks）則於方案開通 dispatch 時點亮
+  const passDispatch = Boolean(data?.pass?.usable?.dispatch);
+  const usable = useCallback(
+    (m: ModelEntry) => {
+      if (m.online === false) return false;
+      if ((data?.providers?.[m.provider]?.configured ?? true) !== false) return true;
+      if (m.via_pass) return harnessMarks ? passDispatch : true;
+      return false;
+    },
+    [data, harnessMarks, passDispatch],
+  );
   const providerOrder = useMemo(() => Object.keys(data?.providers ?? {}), [data]);
   const f = useModelFilter(list, {
     caps: TEXT_CAPS,
@@ -49,7 +63,14 @@ export function ModelPicker(props: {
   const curatedCount = f.curatedCount;
   const tiers = data?.tiers ?? {};
 
-  const aside = replay ? "重播不呼叫模型、不計費" : data ? `已整理 ${curatedCount} · 全部 ${list.length}` : null;
+  const pickEntry = (m: ModelEntry) => {
+    if (replay) return;
+    void recordRecentModel(m);
+    onSel({ kind: "id", id: m.id });
+  };
+
+  const aside = replay ? "重播不呼叫模型、不計費" : data ? `已整理 ${curatedCount} · 全部 ${f.total}` : null;
+  const resolvedChannels = resolved.entry ? f.usableChannelsOf(resolved.entry) : [];
 
   return (
     <Field lbl="Model" zh="模型" aside={aside} className={replay ? "dp-off" : undefined}>
@@ -71,12 +92,23 @@ export function ModelPicker(props: {
             return (
               <button key={t} type="button" aria-pressed={!replay && sel.kind === "tier" && sel.tier === t} onClick={() => onSel({ kind: "tier", tier: t })}>
                 <span className="lbl">{t}</span>
-                <span className="code">{id ?? (data ? "未設定" : "…")}</span>
-                {!harnessMarks ? (
-                  e ? <span className="dp-prov">{e.provider}</span> : null
-                ) : e?.harness ? (
-                  <span className={`hm ${harnessClass(String(e.harness))}`}>{harnessName(String(e.harness))}</span>
-                ) : null}
+                <span className="mc-tier-name">{e ? cleanModelName(e.name, e.id) : id ?? (data ? "未設定" : "…")}</span>
+                <span className="mc-tier-sub">
+                  {!harnessMarks ? (
+                    e ? (
+                      <>
+                        {channelLabel(e.provider, data?.providers)} · <span className="code">{e.id}</span>
+                      </>
+                    ) : null
+                  ) : e?.harness ? (
+                    <>
+                      <span className={`hm ${harnessClass(String(e.harness))}`}>{harnessName(String(e.harness))}</span>
+                      <span className="code">{e.id}</span>
+                    </>
+                  ) : e ? (
+                    <span className="code">{e.id}</span>
+                  ) : null}
+                </span>
               </button>
             );
           })}
@@ -88,6 +120,7 @@ export function ModelPicker(props: {
           allAlways
           allLabel="顯示全部"
           disabled={replay}
+          vendorFold={compact ? 5 : undefined}
           count={shown.length > MAX_ROWS ? <>，列前 <span className="n">{MAX_ROWS}</span></> : null}
         />
 
@@ -97,23 +130,51 @@ export function ModelPicker(props: {
           {rows.map((m, i) => {
             const on = !replay && sel.kind === "id" && sel.id === m.id;
             const p = fmtPricing(m.pricing);
-            // 排序切到「廠商」時每換一家插一條段落標題
             const head = f.head(rows, i);
-            const row = (
-              <button key={`${m.provider}/${m.id}`} type="button" role="option" aria-selected={on} className="dp-mrow" onClick={() => onSel({ kind: "id", id: m.id })} title={m.name ?? m.id}>
-                {harnessMarks ? <span className={`hm ${harnessClass(m.harness ? String(m.harness) : null)}`} title={m.harness ? harnessName(String(m.harness)) : "沒有 harness"} /> : null}
-                <span className="mf-id">
-                  <span className="code">{m.id}</span>
-                  <RankBadge m={m} />
-                </span>
-                <span className="dp-prov">{m.provider}{f.vendorOf(m).id !== m.provider ? ` · 原廠 ${f.vendorOf(m).label}` : ""}</span>
+            const channels = !longtail ? f.usableChannelsOf(m) : [];
+            const title = cleanModelName(m.name, m.id);
+            const badges = (
+              <>
                 {m.online === false ? <span className="dp-tag">離線</span> : null}
-                {m.status === "deprecated" ? <span className="dp-tag" title={m.replacement ? `官方建議改用 ${m.replacement}` : undefined}>{m.shutdown ? `${m.shutdown} 關閉` : "即將關閉"}</span> : m.status === "discovered" && m.provider !== "openrouter" ? <span className="dp-tag">未整理</span> : null}
-                <span className={p ? "dp-price n" : "dp-price none"}>{p ?? "未定價"}</span>
-              </button>
+                {m.status === "deprecated" ? (
+                  <span className="dp-tag" title={m.replacement ? `官方建議改用 ${m.replacement}` : undefined}>
+                    {m.shutdown ? `${m.shutdown} 關閉` : "即將關閉"}
+                  </span>
+                ) : m.status === "discovered" && m.provider !== "openrouter" ? (
+                  <span className="dp-tag">未整理</span>
+                ) : null}
+              </>
+            );
+            const row = (
+              <div
+                key={`${m.provider}/${m.id}`}
+                role="option"
+                aria-selected={on}
+                className="dp-mrow mc-row"
+                onClick={() => pickEntry(m)}
+                title={title}
+                data-model={m.id}
+              >
+                <FavoriteStar active={f.isFavorite(m)} modelName={title} onToggle={() => f.toggleFavorite(m)} disabled={replay} />
+                {harnessMarks ? <span className={`hm ${harnessClass(m.harness ? String(m.harness) : null)}`} title={m.harness ? harnessName(String(m.harness)) : "沒有 harness"} /> : null}
+                <button type="button" className="mc-main" disabled={replay} onClick={(e) => { e.stopPropagation(); pickEntry(m); }}>
+                  <ModelCard model={m} providerLabels={data?.providers} badges={badges} />
+                </button>
+                <span className="mc-r">
+                  <ChannelSwitch
+                    channels={channels}
+                    current={m}
+                    providerLabels={data?.providers}
+                    priceOf={(ch) => fmtPricing(ch.pricing)}
+                    onPick={(ch) => pickEntry(ch)}
+                    disabled={replay}
+                  />
+                  <span className={p ? "dp-price n" : "dp-price none"}>{p ?? "未定價"}</span>
+                </span>
+              </div>
             );
             return head ? (
-              <Fragment key={`h/${head.id}`}>
+              <Fragment key={`h/${head.id}/${i}`}>
                 <VendorHead label={head.label} count={head.count} />
                 {row}
               </Fragment>
@@ -123,20 +184,40 @@ export function ModelPicker(props: {
           })}
           {shown.length > MAX_ROWS ? <div className="dp-empty">還有 <span className="n">{shown.length - MAX_ROWS}</span> 筆沒列出，打字或挑廠商縮小範圍</div> : null}
         </div>
-        <div className="dp-note">預設每個模型只列一次（優先選可用的原廠直連），Artificial Analysis 熱門上榜排最前，其餘依原廠品牌分段；按「顯示全部」可展開所有通道與剛上線未整理的模型。價格為每百萬 token USD（輸入 / 輸出）。</div>
+        <div className="dp-note">點整列一鍵選中最佳可用供應商；同時具備多家可用通道時可點右側小籤切換。點星號 ★ 釘選最愛會同步至所有視窗。價格為每百萬 token USD（輸入 / 輸出）。</div>
       </fieldset>
 
       {!replay ? (
         <div className="dp-chosen">
           <span className="lbl">送出</span>
-          <span className="code">{sel.kind === "tier" ? sel.tier : sel.id}</span>
-          {sel.kind === "tier" && resolved.id ? (
+          {resolved.entry ? (
             <>
-              <span className="k">→</span>
-              <span className="code">{resolved.id}</span>
+              <span className="mc-chosen-name">{cleanModelName(resolved.entry.name, resolved.entry.id)}</span>
+              {sel.kind === "tier" ? <span className="k">（{sel.tier}）</span> : null}
+              <span className="k">
+                {channelLabel(resolved.entry.provider, data?.providers)} · <span className="code">{resolved.entry.id}</span>
+              </span>
+              <ChannelSwitch
+                channels={resolvedChannels}
+                current={resolved.entry}
+                providerLabels={data?.providers}
+                priceOf={(ch) => fmtPricing(ch.pricing)}
+                onPick={(ch) => pickEntry(ch)}
+                compact
+              />
             </>
-          ) : null}
-          {resolved.entry ? <span className="k">{resolved.entry.provider}</span> : data && sel.kind === "id" ? <span className="k">目錄裡沒有這筆，送出時由後端判斷</span> : null}
+          ) : (
+            <>
+              <span className="code">{sel.kind === "tier" ? sel.tier : sel.id}</span>
+              {sel.kind === "tier" && resolved.id ? (
+                <>
+                  <span className="k">→</span>
+                  <span className="code">{resolved.id}</span>
+                </>
+              ) : null}
+              {data && sel.kind === "id" ? <span className="k">目錄裡沒有這筆，送出時由後端判斷</span> : null}
+            </>
+          )}
         </div>
       ) : null}
       {!replay && onEffort && effortOptions && effortOptions.length > 0 ? (

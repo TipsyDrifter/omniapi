@@ -20,8 +20,12 @@ export interface MakeState {
   /** 依 created_at 新到舊 */
   order: string[];
   loaded: boolean;
-  /** 這次進站後從這頁送出的（出件口一定列） */
+  /** 這次進站後從這頁送出的（同模態出件口一定列） */
   mine: string[];
+  /** 這次進站期間觀測到正在執行中的任務（避免剛跑完就從出件口瞬間消失） */
+  seenRunning: string[];
+  /** 各模態是否手動收起出件口（送出新任務時自動重開） */
+  trayCollapsed: Partial<Record<GenKind, boolean>>;
   dismissed: string[];
   drafts: Drafts;
   /** 從作品牆帶進來的（生成頁頂端那一行「從作品牆帶入：⋯」）；只記在這次進站 */
@@ -60,6 +64,8 @@ const initial = (): MakeState => ({
   order: [],
   loaded: false,
   mine: [],
+  seenRunning: [],
+  trayCollapsed: {},
   dismissed: loadDismissed(),
   drafts: Object.fromEntries(KINDS.map((k) => [k, loadDraft(k)])) as unknown as Drafts,
   carry: null,
@@ -77,15 +83,19 @@ function putGens(list: Generation[]): void {
   if (!list.length) return;
   set((s) => {
     const gens = { ...s.gens };
+    let seenRunning = s.seenRunning;
     for (const g of list) {
       const cur = gens[g.id];
       // 匯流排與 REST 可能交錯：已經是終態的不要被較舊的 running 快照拉回去
       // （影片「再去問一次」會從等太久回到 running：那一次是較新的快照，看 polled_at 判斷）
       if (cur && cur.status !== "running" && g.status === "running" && !(g.kind === "video" && (g.video?.polled_at ?? 0) > (cur.video?.polled_at ?? 0))) continue;
       gens[g.id] = g;
+      if (g.status === "running" && !seenRunning.includes(g.id)) {
+        seenRunning = [g.id, ...seenRunning];
+      }
     }
     const order = Object.keys(gens).sort((a, b) => gens[b].created_at - gens[a].created_at);
-    return { gens, order };
+    return seenRunning === s.seenRunning ? { gens, order } : { gens, order, seenRunning };
   });
 }
 
@@ -141,8 +151,17 @@ export async function startGeneration(req: GenRequest): Promise<Generation> {
   wire();
   const g = await api.startGeneration(req);
   putGens([g]);
-  set((s) => ({ mine: [g.id, ...s.mine.filter((x) => x !== g.id)], dismissed: s.dismissed.filter((x) => x !== g.id) }));
+  set((s) => ({
+    mine: [g.id, ...s.mine.filter((x) => x !== g.id)],
+    dismissed: s.dismissed.filter((x) => x !== g.id),
+    trayCollapsed: { ...s.trayCollapsed, [g.kind]: false },
+  }));
   return g;
+}
+
+/** 收起或展開指定模態的右側出件口（送出新任務時會自動重開） */
+export function setTrayCollapsed(kind: GenKind, collapsed: boolean): void {
+  set((s) => ({ trayCollapsed: { ...s.trayCollapsed, [kind]: collapsed } }));
 }
 
 /* 1.2-M4：聊天裡的提議卡要看它那件生成工作（等了多久、實際費用、失敗原因）。
@@ -286,7 +305,15 @@ export function injectDemoFailures(only: "video" | "other" = "other"): void {
   const picked = demos.filter((g) => (only === "video") === (g.kind === "video"));
   putGens(picked);
   // 當成這次送出的：出件口一定列
-  set((s) => ({ dismissed: s.dismissed.filter((id) => !id.startsWith("demo-")), mine: [...picked.map((g) => g.id), ...s.mine.filter((id) => !id.startsWith("demo-"))] }));
+  set((s) => {
+    const nextCollapsed = { ...s.trayCollapsed };
+    for (const g of picked) nextCollapsed[g.kind] = false;
+    return {
+      dismissed: s.dismissed.filter((id) => !id.startsWith("demo-")),
+      mine: [...picked.map((g) => g.id), ...s.mine.filter((id) => !id.startsWith("demo-"))],
+      trayCollapsed: nextCollapsed,
+    };
+  });
 }
 
 /* ---------------- 選擇器 ---------------- */
@@ -303,12 +330,29 @@ export const selectChatsGenerating = (s: MakeState): string[] => {
   }
   return [...out].sort();
 };
-/** 出件口的內容：最近 TRAY_LIMIT 件＋這次送出的，扣掉收起的；新到舊 */
+/** 專注出件口內容：僅顯示當前模態在本次工作階段送出或正在執行的任務（扣掉收起，新到舊） */
+export const selectKindTrayIds =
+  (kind: GenKind) =>
+  (s: MakeState): string[] => {
+    const hidden = new Set(s.dismissed);
+    const active = new Set([...s.mine, ...s.seenRunning]);
+    return s.order.filter((id) => {
+      if (hidden.has(id)) return false;
+      const g = s.gens[id];
+      if (!g || g.kind !== kind) return false;
+      return isRunning(g) || active.has(id);
+    });
+  };
+
+/** @deprecated 保留相容；生成頁已改用 selectKindTrayIds(kind) */
 export const selectTrayIds = (s: MakeState): string[] => {
   const hidden = new Set(s.dismissed);
-  const recent = s.order.filter((id) => !hidden.has(id)).slice(0, TRAY_LIMIT);
-  const extra = s.mine.filter((id) => !hidden.has(id) && !recent.includes(id) && s.gens[id]);
-  return [...recent, ...extra].sort((a, b) => s.gens[b].created_at - s.gens[a].created_at);
+  const active = new Set([...s.mine, ...s.seenRunning]);
+  return s.order.filter((id) => {
+    if (hidden.has(id)) return false;
+    const g = s.gens[id];
+    return !!g && (isRunning(g) || active.has(id));
+  });
 };
 
 /* ---------------- hooks ---------------- */

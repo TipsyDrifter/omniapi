@@ -48,6 +48,13 @@ export function slotUsable(settings: SettingsView | null, slot: Slot | null): Us
   return usableOf(settings?.providers[slot]);
 }
 
+/** 模型層級可用性：個人 BYOK 供應商可用，或該模型已由啟用中的 OmniAPI Pass 涵蓋（via_pass） */
+export function modelUsable(m: ModelEntry, settings: SettingsView | null, data?: ModelsResponse | null): Usable {
+  if (m.online === false) return "bad";
+  if (m.via_pass) return "ok";
+  return slotUsable(settings, slotOf(m.provider, data));
+}
+
 /** 失敗原因（API 的 reason）→ 人話 */
 export function reasonText(reason: string | null | undefined, status?: number | null): string {
   switch (reason) {

@@ -6,6 +6,8 @@
 import { useDeferredValue, useMemo, useState, type ReactNode } from "react";
 import type { AAMetrics, ModelEntry, RankBadgeInfo } from "@/api/types";
 import { priceMain } from "@/lib/catalog";
+import { canonicalModelKey, cleanModelName, isNonInteractiveVariant } from "@/lib/modelDisplay";
+import { toggleFavoriteModel, useModelPrefs } from "@/store/settings";
 
 export type ModelSort = "popular" | "vendor" | "price";
 export const SORT_LABEL: Record<ModelSort, string> = { popular: "熱門", vendor: "廠商", price: "價格" };
@@ -78,6 +80,8 @@ export interface ModelFilterOptions<M> {
   providerOrder?: string[];
   /** 搜尋比對的字串；預設 id、名稱、供應商、原廠 */
   haystack?: (m: M) => string;
+  /** 停用最愛／最近使用置頂（預設啟用，讀取 settings.json 跨視窗同步偏好） */
+  disablePrefs?: boolean;
 }
 
 const KNOWN_LABEL: Record<string, string> = {
@@ -131,14 +135,11 @@ export function vendorOf(m: FilterableModel, labels?: ModelFilterOptions<Filtera
 /** 跨通道去重鍵：同一模型在原廠直連與 OpenRouter 共享同一個 canonical key */
 export function canonicalKeyOf(m: FilterableModel): string {
   const mod = m.modality ?? "";
-  if (m.canonical_id) return `${mod}:${m.canonical_id}`;
-  let s = m.id.trim().toLowerCase().replace(/^~/, "");
-  if (s.includes("/")) s = s.split("/")[1];
-  if (s.includes(":")) s = s.split(":")[0];
-  return `${mod}:${s.replace(/\./g, "-")}`;
+  return `${mod}:${canonicalModelKey(m)}`;
 }
 
-const defaultHay = (m: FilterableModel) => `${m.id} ${m.name ?? ""} ${m.provider} ${m.vendor_label ?? ""} ${m.vendor ?? ""}`.toLowerCase();
+const defaultHay = (m: FilterableModel) =>
+  `${m.id} ${m.name ?? ""} ${cleanModelName(m.name, m.id)} ${m.provider} ${m.vendor_label ?? ""} ${m.vendor ?? ""}`.toLowerCase();
 const defaultPrice = (m: FilterableModel) => priceMain(m as unknown as ModelEntry)?.key ?? null;
 /** 同樣是榜首（文生影片第一、圖生影片第一）時，看另一張榜 */
 const secondRank = (m: FilterableModel) => {
@@ -164,15 +165,57 @@ export function useModelFilter<M extends FilterableModel>(models: M[], o: ModelF
   const hay = (o.haystack ?? defaultHay) as (m: M) => string;
   const capDefs = o.caps ?? [];
   const vOf = (m: M) => vendorOf(m, o.providerLabels);
+  const prefs = useModelPrefs();
+  const favList = o.disablePrefs ? [] : prefs.favorites;
+  const recentList = o.disablePrefs ? [] : prefs.recent;
 
   const r = useMemo(() => {
-    const curatedRaw = models.filter((m) => m.status !== "discovered");
-    // 預設每個模型只出現一次：優先留目前已選的 → 有可用 key 的通道 → 原廠直連 → current 狀態
-    const dedupScore = (m: M) =>
-      (o.keep && m.id === o.keep ? 1000 : 0) +
+    const favOrder = new Map<string, number>();
+    favList.forEach((k, i) => {
+      const nk = canonicalModelKey(k);
+      if (nk && !favOrder.has(nk)) favOrder.set(nk, i);
+    });
+    const recentOrder = new Map<string, number>();
+    recentList.forEach((k, i) => {
+      const nk = canonicalModelKey(k);
+      if (nk && !favOrder.has(nk) && !recentOrder.has(nk)) recentOrder.set(nk, i);
+    });
+
+    // 預設濾除 :batch 等非即時對話變體（除非搜尋框明確輸入 :batch）
+    const allowBatch = dq.includes(":batch") || dq.includes(":offline");
+    const liveModels = allowBatch ? models : models.filter((m) => !isNonInteractiveVariant(m.id));
+
+    // 計算同款模型的所有通道與可用通道（供旁路切換小籤使用；不把 OmniAPI Pass 混入通道選單）
+    const chanScore = (m: M) =>
       (!o.usable || o.usable(m) ? 100 : 0) +
       (m.provider !== "openrouter" ? 20 : 0) +
       (m.status === "current" ? 5 : m.status === "deprecated" ? 2 : 0);
+    const channelsByKey = new Map<string, M[]>();
+    for (const m of liveModels) {
+      const k = canonicalKeyOf(m);
+      const arr = channelsByKey.get(k) ?? [];
+      arr.push(m);
+      channelsByKey.set(k, arr);
+    }
+    const usableChannelsByKey = new Map<string, M[]>();
+    for (const [k, arr] of channelsByKey) {
+      const sorted = [...arr].sort((a, b) => chanScore(b) - chanScore(a));
+      const seenProv = new Set<string>();
+      const usableList: M[] = [];
+      for (const item of sorted) {
+        if (o.usable && !o.usable(item)) continue;
+        if (seenProv.has(item.provider)) continue;
+        seenProv.add(item.provider);
+        usableList.push(item);
+      }
+      if (usableList.length >= 2) usableChannelsByKey.set(k, usableList);
+    }
+
+    const kept = o.keep ? liveModels.find((m) => m.id === o.keep) : undefined;
+    const curatedBase = liveModels.filter((m) => m.status !== "discovered");
+    const curatedRaw = kept && !curatedBase.includes(kept) ? [...curatedBase, kept] : curatedBase;
+    // 預設每個模型只出現一次：優先留目前已選的 → 有可用 key 的通道 → 原廠直連 → current 狀態
+    const dedupScore = (m: M) => (o.keep && m.id === o.keep ? 1000 : 0) + chanScore(m);
     const dedup = (arr: M[]): M[] => {
       const best = new Map<string, M>();
       for (const m of arr) {
@@ -183,7 +226,7 @@ export function useModelFilter<M extends FilterableModel>(models: M[], o: ModelF
       return arr.filter((m) => best.get(canonicalKeyOf(m)) === m);
     };
     const curated = dedup(curatedRaw);
-    const pool = all ? models : curated;
+    const pool = all ? liveModels : curated;
     const passQ = (m: M) => !dq || hay(m).includes(dq);
     const passU = (m: M) => !usableOnly || !o.usable || o.usable(m);
     const passC = (m: M, extra?: string) => [...caps, ...(extra ? [extra] : [])].every((k) => capDefs.find((c) => c.key === k)?.test(m) ?? true);
@@ -202,10 +245,24 @@ export function useModelFilter<M extends FilterableModel>(models: M[], o: ModelF
     const vendorChips = [...counts.values()].sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
     const capChips = capDefs.map((c) => ({ key: c.key, label: c.label, title: c.title, count: base.filter((m) => passV(m) && passC(m, c.key)).length }));
     let rows = base.filter((m) => passV(m) && passC(m));
-    const kept = o.keep ? models.find((m) => m.id === o.keep) : undefined;
-    if (kept && !rows.includes(kept)) rows = [kept, ...rows];
-    // 排序：熱門模式＝上榜熱門排最前（AA 名次），未上榜的依原廠品牌分段排在後面；廠商模式＝全體依品牌分段、組內照熱門排
-    const idx = new Map(models.map((m, i) => [m, i]));
+    if (kept && !rows.includes(kept)) {
+      rows = all ? [kept, ...rows] : [kept, ...rows.filter((m) => canonicalKeyOf(m) !== canonicalKeyOf(kept))];
+    }
+
+    // 最近使用（扣除最愛後，最多置頂前 4 筆出現在目前清單中的模型）
+    const recentTopKeys = new Set<string>();
+    if (!o.disablePrefs && sort === "popular" && recentOrder.size > 0) {
+      const matchedRecent = rows
+        .map((m) => canonicalModelKey(m))
+        .filter((k) => recentOrder.has(k))
+        .sort((a, b) => (recentOrder.get(a) ?? 999) - (recentOrder.get(b) ?? 999));
+      for (const k of matchedRecent) {
+        recentTopKeys.add(k);
+        if (recentTopKeys.size >= 4) break;
+      }
+    }
+
+    const idx = new Map(liveModels.map((m, i) => [m, i]));
     const order = o.providerOrder ?? [];
     const vrank = (m: M) => {
       const v = vOf(m);
@@ -215,34 +272,80 @@ export function useModelFilter<M extends FilterableModel>(models: M[], o: ModelF
     const price = (o.priceKey ?? defaultPrice) as (m: M) => number | null;
     const tie = (a: M, b: M) => (o.baseOrder ? o.baseOrder(a, b) : 0) || (idx.get(a) ?? 0) - (idx.get(b) ?? 0);
     const sunk = (m: M) => (o.sink?.(m) ? 1 : 0);
-    const isPop = (m: M) => m.rank != null && !sunk(m);
+    const isFavModel = (m: M) => favOrder.has(canonicalModelKey(m));
+    const isRecentModel = (m: M) => !isFavModel(m) && recentTopKeys.has(canonicalModelKey(m));
+    const bucketOf = (m: M) => {
+      if (sunk(m)) return 4;
+      if (isFavModel(m)) return 0;
+      if (isRecentModel(m)) return 1;
+      if (m.rank != null) return 2;
+      return 3;
+    };
     const byBrand = (a: M, b: M) => vrank(a) - vrank(b) || vOf(a).label.localeCompare(vOf(b).label);
     const cmp =
       sort === "popular"
-        ? (a: M, b: M) =>
-            sunk(a) - sunk(b) ||
-            (isPop(a) ? 0 : 1) - (isPop(b) ? 0 : 1) ||
-            (isPop(a) && isPop(b) ? byPopularity(a, b) || tie(a, b) : byBrand(a, b) || tie(a, b))
+        ? (a: M, b: M) => {
+            const ba = bucketOf(a);
+            const bb = bucketOf(b);
+            if (ba !== bb) return ba - bb;
+            if (ba === 0) return (favOrder.get(canonicalModelKey(a)) ?? 0) - (favOrder.get(canonicalModelKey(b)) ?? 0) || tie(a, b);
+            if (ba === 1) return (recentOrder.get(canonicalModelKey(a)) ?? 0) - (recentOrder.get(canonicalModelKey(b)) ?? 0) || tie(a, b);
+            if (ba === 2) return byPopularity(a, b) || tie(a, b);
+            return byBrand(a, b) || tie(a, b);
+          }
         : sort === "vendor"
           ? (a: M, b: M) => sunk(a) - sunk(b) || byBrand(a, b) || byPopularity(a, b) || tie(a, b)
           : (a: M, b: M) => sunk(a) - sunk(b) || (price(a) ?? Infinity) - (price(b) ?? Infinity) || tie(a, b);
     const shown = [...rows].sort(cmp);
     // 「顯示全部」沒開時，搜得到但藏在未整理或重複通道裡的筆數
-    const hiddenByAll = all || !dq ? 0 : models.filter((m) => !curated.includes(m) && passQ(m)).length;
+    const hiddenByAll = all || !dq ? 0 : liveModels.filter((m) => !curated.includes(m) && passQ(m)).length;
     const groupCount = new Map<string, number>();
     const tailGroupCount = new Map<string, number>();
+    let favCount = 0;
+    let recentCount = 0;
     let popCount = 0;
     for (const m of shown) {
       const vid = vOf(m).id;
       groupCount.set(vid, (groupCount.get(vid) ?? 0) + 1);
-      if (isPop(m)) popCount++;
+      const b = bucketOf(m);
+      if (b === 0) favCount++;
+      else if (b === 1) recentCount++;
+      else if (b === 2) popCount++;
       else tailGroupCount.set(vid, (tailGroupCount.get(vid) ?? 0) + 1);
     }
-    return { shown, vendorChips, capChips, curatedCount: curated.length, baseCount: base.filter((m) => passC(m)).length, hiddenByAll, groupCount, tailGroupCount, popCount };
+    return {
+      shown,
+      vendorChips,
+      capChips,
+      curatedCount: curated.length,
+      totalCount: liveModels.length,
+      baseCount: base.filter((m) => passC(m)).length,
+      hiddenByAll,
+      groupCount,
+      tailGroupCount,
+      favCount,
+      recentCount,
+      popCount,
+      favOrder,
+      recentTopKeys,
+      usableChannelsByKey,
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [models, all, dq, usableOnly, caps, vendors, sort, o.keep, o.usable, o.providerLabels, o.providerOrder, capDefs]);
+  }, [models, all, dq, usableOnly, caps, vendors, sort, o.keep, o.usable, o.providerLabels, o.providerOrder, capDefs, favList, recentList, o.disablePrefs]);
 
   const toggle = (arr: string[], v: string) => (arr.includes(v) ? arr.filter((x) => x !== v) : [...arr, v]);
+  const isFavorite = (m: M) => r.favOrder.has(canonicalModelKey(m));
+  const usableChannelsOf = (m: M): M[] => {
+    const list = r.usableChannelsByKey.get(canonicalKeyOf(m));
+    return list && list.length >= 2 ? list : [];
+  };
+  const bucketOfRow = (m: M) => {
+    if (o.sink?.(m)) return 4;
+    if (r.favOrder.has(canonicalModelKey(m))) return 0;
+    if (r.recentTopKeys.has(canonicalModelKey(m))) return 1;
+    if (m.rank != null) return 2;
+    return 3;
+  };
   return {
     ...r,
     q,
@@ -258,12 +361,15 @@ export function useModelFilter<M extends FilterableModel>(models: M[], o: ModelF
     all,
     setAll,
     /** 未整理的有幾個（0＝不必出「顯示全部」） */
-    discovered: models.length - r.curatedCount,
-    total: models.length,
+    discovered: r.totalCount - r.curatedCount,
+    total: r.totalCount,
     sort,
     setSort,
     vendorOf: vOf,
-    /** 「熱門」（上榜區＋未上榜品牌分組）與「廠商」排序時第 i 列前面要不要插段落標題 */
+    isFavorite,
+    toggleFavorite: (m: M) => void toggleFavoriteModel(m),
+    usableChannelsOf,
+    /** 熱門（★ 最愛 → 最近使用 → AA 熱門 → 未上榜品牌分組）與「廠商」排序時第 i 列前面要不要插段落標題 */
     head: (rows: M[], i: number): { id: string; label: string; count: number } | null => {
       if (!rows[i]) return null;
       if (sort === "vendor") {
@@ -271,13 +377,22 @@ export function useModelFilter<M extends FilterableModel>(models: M[], o: ModelF
         if (i > 0 && vOf(rows[i - 1]).id === v.id) return null;
         return { ...v, count: r.groupCount.get(v.id) ?? 0 };
       }
-      if (sort === "popular" && r.shown.length >= 6 && r.popCount > 0 && r.popCount < r.shown.length) {
-        const curPop = rows[i].rank != null && !(o.sink?.(rows[i]));
-        if (curPop) return i === 0 ? { id: "__popular__", label: "熱門排行 · Artificial Analysis", count: r.popCount } : null;
-        const prevPop = i > 0 && rows[i - 1].rank != null && !(o.sink?.(rows[i - 1]));
-        const v = vOf(rows[i]);
-        if (!prevPop && i > 0 && vOf(rows[i - 1]).id === v.id) return null;
-        return { ...v, count: r.tailGroupCount.get(v.id) ?? 0 };
+      if (sort === "popular") {
+        const b = bucketOfRow(rows[i]);
+        const prevB = i > 0 ? bucketOfRow(rows[i - 1]) : -1;
+        if (b === 0) return prevB !== 0 ? { id: "__fav__", label: "★ 最愛（跨視窗同步）", count: r.favCount } : null;
+        if (b === 1) return prevB !== 1 ? { id: "__recent__", label: "最近使用", count: r.recentCount } : null;
+        if (b === 2) {
+          if (prevB !== 2 && (r.favCount > 0 || r.recentCount > 0 || (r.shown.length >= 6 && r.popCount < r.shown.length))) {
+            return { id: "__popular__", label: "熱門排行 · Artificial Analysis", count: r.popCount };
+          }
+          return null;
+        }
+        if (b === 3 && (r.favCount > 0 || r.recentCount > 0 || r.popCount > 0 || r.shown.length >= 6)) {
+          const v = vOf(rows[i]);
+          if (prevB === 3 && i > 0 && vOf(rows[i - 1]).id === v.id) return null;
+          return { ...v, count: r.tailGroupCount.get(v.id) ?? 0 };
+        }
       }
       return null;
     },

@@ -1,34 +1,57 @@
-import { Link, NavLink } from "react-router-dom";
+import { Link, NavLink, useLocation } from "react-router-dom";
 import { headDate } from "@/lib/format";
+import { selectLiveIds, useBoard } from "@/store/board";
 import { selectRunningCount, useMake } from "@/store/make";
 import { useWorks } from "@/store/works";
 import { selectNoKey, useSettings } from "@/store/settings";
 import { useRunningHover } from "./RunningHover";
 
-/* 頂欄：wordmark（制作所）、導覽（三組：看板・聊天・生成｜作品・費用｜模型・設定）、日期、「＋新委託」。
+/* 頂欄：wordmark（制作所）、導覽（三組對齊三大動作：派工・聊天・生成｜作品・費用｜模型・設定）、日期。
    外觀與主題設定統一收在「設定 → 外觀與操作」，不佔用頂欄空間。
-   「生成」旁的小章＝進行中的生成件數（0 件不顯示）。
+   「派工」「生成」旁的小章＝進行中的件數（0 件不顯示）。
    RWD（styles/rwd.css）：L 拿掉導覽的拉丁小字；M 拿掉「制作所」與日期；
-   S 只留 wordmark 與「＋新委託」，導覽換成底部分頁列（TabBar）。 */
+   S 只留 wordmark，導覽換成底部分頁列（TabBar）。 */
 
 export default function TopBar() {
+  const liveRuns = useBoard(selectLiveIds).length;
   const running = useMake(selectRunningCount);
   const unseen = useWorks((s) => s.unseen);
   const noKey = useSettings(selectNoKey);
   const hover = useRunningHover();
+  const { pathname } = useLocation();
+  const onHome = pathname === "/";
+  const onDispatch = pathname === "/dispatch" || pathname.startsWith("/runs/");
   const dateText = headDate();
   return (
     <header className="top wrap">
       <div className="logo">
-        <span className="ovp" data-t="OmniAPI">
-          OmniAPI
-        </span>
-        <small>制作所</small>
+        <Link
+          to="/"
+          className={`logo-link${onHome ? " is-home" : ""}`}
+          aria-current={onHome ? "page" : undefined}
+          title="回到首頁"
+        >
+          <span className="ovp" data-t="OmniAPI">
+            OmniAPI
+          </span>
+          <small>制作所</small>
+        </Link>
       </div>
       <nav aria-label="主導覽">
-        <NavLink to="/" end title="派工看板：監看進資料夾施工的外部 Agent 與歷史紀錄">
-          看板<span>BOARD</span>
-        </NavLink>
+        <Link
+          to="/dispatch"
+          aria-current={onDispatch ? "page" : undefined}
+          title={liveRuns ? `派工工作台（${liveRuns} 筆進行中）` : "派工工作台：交給外部 Agent 進專案資料夾改檔施工與即時追問"}
+          aria-label={liveRuns ? `派工（${liveRuns} 筆執行中）` : undefined}
+        >
+          派工<span>DISPATCH</span>
+          {liveRuns ? (
+            <em className="navct" title={`${liveRuns} 筆派工正在執行`}>
+              <span className="drum" aria-hidden="true" />
+              {liveRuns}
+            </em>
+          ) : null}
+        </Link>
         <NavLink to="/chat" title="討論室：與各家文字模型多輪對話、傳檔案討論，不碰專案資料夾">
           聊天<span>CHAT</span>
         </NavLink>
@@ -74,10 +97,7 @@ export default function TopBar() {
       {hover.card}
       <div className="top-r">
         <span className="date">{dateText}</span>
-        {__OMNI_SANDBOX__ ? <span className="sample" title="目前連線至隔離測試沙盒（7799），不會改動真實資料或扣款">沙盒</span> : null}
-        <Link className="stamp-btn top-new" to="/new" title="建立新委託：派工給 Agent 進資料夾施工，或開一段新聊天" style={{ textDecoration: "none" }}>
-          <b>+</b>新委託
-        </Link>
+        {__OMNI_SANDBOX__ ? <span className="sample" title="目前連線至隔離測試沙盒，不會改動真實資料或扣款">沙盒</span> : null}
       </div>
       <div className="kyo-obi" aria-hidden="true">
         <span className="line" />

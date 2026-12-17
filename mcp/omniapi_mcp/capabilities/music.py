@@ -1434,3 +1434,199 @@ class LyriaProvider(MusicProvider):
                 "duration": 30.0 if model_id == "lyria-3-clip-preview" else None,
             },
         )
+
+
+def _silent_music_wav(duration_ms: int = 400, sample_rate: int = 16000) -> bytes:
+    """Minimal valid PCM WAV payload for offline sandbox Pass music testing."""
+    import io
+    import wave
+
+    buf = io.BytesIO()
+    n_frames = max(1, int(sample_rate * duration_ms / 1000))
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sample_rate)
+        wf.writeframes(b"\x00\x00" * n_frames)
+    return buf.getvalue()
+
+
+class OmniPassMusicProvider(MusicProvider):
+    """Music generation via OmniAPI Pass universal gateway (``POST /music``)."""
+
+    DEFAULT_MODEL = "music_v1"
+
+    def __init__(self, config: ProviderConfig, settings: Any = None):
+        super().__init__(config)
+        self.name = "omni_pass"
+        self._settings = settings
+        self._base_url = (config.base_url or "").rstrip("/")
+        self._client = httpx.AsyncClient(timeout=httpx.Timeout(config.timeout, connect=15.0))
+
+    def get_supported_models(self) -> set[str]:
+        from ..catalog import catalog
+        from ..config.pass_channel import DEFAULT_PASS_MODELS, is_pass_usable, pass_model_callable, pass_state_for
+
+        if not is_pass_usable(self._settings, "music"):
+            return set()
+        out = {e.id for e in catalog.models(modality="music") if pass_model_callable(e, self._settings)}
+        state = pass_state_for(self._settings) or {}
+        defs = state.get("default_models") or DEFAULT_PASS_MODELS
+        if defs.get("music"):
+            out.add(defs["music"])
+        return out
+
+    async def generate(
+        self,
+        prompt: str,
+        *,
+        model: str | None = None,
+        instrumental: bool = False,
+        output_format: str = "mp3",
+        **kwargs: Any,
+    ) -> MusicResult:
+        import base64
+        from ..config.pass_channel import (
+            PassExhaustedError,
+            PassModalityBlockedError,
+            mark_exhausted,
+            pass_route_url,
+            publish_pass_event,
+            record_sandbox_spend,
+            resolve_pass_music_route,
+            sync_quota_from_headers,
+        )
+        from ..devmode import offline
+
+        upstream_provider = kwargs.pop("_pass_provider", None)
+        target_model = model or self.DEFAULT_MODEL
+        if not upstream_provider and self._settings is not None:
+            r = resolve_pass_music_route(target_model, self._settings)
+            if r:
+                target_model, upstream_provider = r
+
+        if offline():
+            cost = 0.0800
+            record_sandbox_spend(self.config.api_key, self._base_url, cost)
+            if self._settings is not None:
+                publish_pass_event(self._settings, "pass.updated")
+            return MusicResult(
+                audio_data=_silent_music_wav(),
+                output_format="wav",
+                metadata={
+                    "provider": self.name,
+                    "via_pass": True,
+                    "simulated": True,
+                    "upstream_provider": upstream_provider or "elevenlabs",
+                    "model": target_model,
+                    "operation": "generate",
+                    "title": kwargs.get("title") or "OmniAPI Pass 沙盒樂曲",
+                    "duration": 0.4,
+                    "cost_usd": cost,
+                },
+            )
+
+        body: dict[str, Any] = {
+            "prompt": prompt,
+            "model": target_model,
+            "instrumental": bool(instrumental),
+            "output_format": output_format,
+            **{k: v for k, v in kwargs.items() if v is not None},
+        }
+        headers = {
+            "Authorization": f"Bearer {self.config.api_key}",
+            "Content-Type": "application/json",
+            "X-Title": "OmniAPI",
+        }
+        if upstream_provider:
+            headers["X-OmniAPI-Pass-Provider"] = str(upstream_provider)
+        url = pass_route_url(self._settings, "music") if self._settings is not None else f"{self._base_url}/music"
+
+        try:
+            resp = await self._client.post(url, json=body, headers=headers)
+        except httpx.TimeoutException as e:
+            raise ProviderError(
+                f"OmniAPI Pass timed out generating music with {target_model}: {e}",
+                provider_name=self.name,
+                error_code="TIMEOUT",
+                error_kind="timeout",
+            ) from e
+        except httpx.HTTPError as e:
+            raise ProviderError(
+                f"Could not connect to OmniAPI Pass music endpoint: {type(e).__name__}: {e}",
+                provider_name=self.name,
+                error_code="CONNECTION",
+                error_kind="unavailable",
+            ) from e
+
+        updated = sync_quota_from_headers(self.config.api_key, self._base_url, resp.headers)
+        if resp.status_code == 402:
+            mark_exhausted(self.config.api_key, self._base_url)
+            if self._settings is not None:
+                publish_pass_event(self._settings, "pass.updated")
+            raise PassExhaustedError("這組試玩邀請碼的體驗額度已用完")
+        if updated is not None and self._settings is not None:
+            publish_pass_event(self._settings, "pass.updated")
+        if resp.status_code == 403:
+            try:
+                err = (resp.json() or {}).get("error") or {}
+                code = str(err.get("code") or "").lower() if isinstance(err, dict) else ""
+                if "modality" in code or "model_not_allowed" in code:
+                    raise PassModalityBlockedError("music", str(err.get("message") or ""))
+            except PassModalityBlockedError:
+                raise
+            except ValueError:
+                pass
+        if resp.status_code >= 400:
+            raise ProviderError(
+                f"OmniAPI Pass music failed (HTTP {resp.status_code}): {resp.text[:300]}",
+                provider_name=self.name,
+                error_code=f"HTTP_{resp.status_code}",
+            )
+
+        ctype = (resp.headers.get("content-type") or "").lower()
+        if "json" in ctype:
+            payload = resp.json()
+            raw_b64 = payload.get("audio_b64") or payload.get("b64_json") or ""
+            audio_bytes = base64.b64decode(raw_b64) if raw_b64 else b""
+            fmt = str(payload.get("output_format") or output_format or "mp3")
+            usage = payload.get("usage") if isinstance(payload.get("usage"), dict) else {}
+            cost = usage.get("cost")
+            return MusicResult(
+                audio_data=audio_bytes,
+                output_format=fmt,
+                text=payload.get("lyrics"),
+                metadata={
+                    "provider": self.name,
+                    "via_pass": True,
+                    "upstream_provider": upstream_provider,
+                    "model": payload.get("model") or target_model,
+                    "operation": "generate",
+                    "task_id": payload.get("task_id"),
+                    "audio_id": payload.get("audio_id"),
+                    "title": payload.get("title") or kwargs.get("title"),
+                    "duration": payload.get("duration"),
+                    **({"cost_usd": float(cost)} if isinstance(cost, (int, float)) else {}),
+                },
+            )
+
+        fmt = "wav" if "wav" in ctype else (output_format or "mp3").split("_")[0].lower()
+        return MusicResult(
+            audio_data=resp.content,
+            output_format=fmt,
+            metadata={
+                "provider": self.name,
+                "via_pass": True,
+                "upstream_provider": upstream_provider,
+                "model": target_model,
+                "operation": "generate",
+                "title": kwargs.get("title"),
+            },
+        )
+
+    async def close(self) -> None:
+        if self._client is not None:
+            try:
+                await self._client.aclose()
+            except Exception:
+                pass

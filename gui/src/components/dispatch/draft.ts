@@ -63,7 +63,7 @@ export function loadDraft(): Draft {
     }
     const m = d.model as Partial<{ kind: string; tier: string; id: string }>;
     if (!(m && ((m.kind === "tier" && typeof m.tier === "string") || (m.kind === "id" && typeof m.id === "string")))) d.model = DEFAULT_DRAFT.model;
-    if (!["auto", "claude", "codex", "gemini", "replay"].includes(d.harness)) d.harness = "auto";
+    if (!["auto", "claude", "codex", "gemini", "qwen", "kimi", "vibe", "grok", "replay"].includes(d.harness)) d.harness = "auto";
     if (d.auth !== "api") d.auth = "subscription";
     return d;
   } catch {
@@ -151,11 +151,29 @@ export function providerOf(id: string | null, entry: ModelEntry | null): string 
   return null;
 }
 
+/** 支援原廠直連 Anthropic 相容端點（可由 Claude Code 免繞 OpenRouter 智慧兜底）的供應商 */
+export const CLAUDE_DIRECT_PROVIDERS = new Set(["anthropic", "deepseek", "minimax", "moonshot", "zai", "qwen"]);
+
+/** 自動路由實際會走的 harness（原廠特調優先；未裝該廠 CLI 但具官方相容端點時自動退回 Claude Code） */
+export function effectiveAutoHarness(
+  nativeHarness: string | null,
+  hs: HarnessesResponse | null,
+): { harness: string | null; fallbackFrom: string | null } {
+  if (!nativeHarness) return { harness: null, fallbackFrom: null };
+  if (nativeHarness !== "claude" && hs) {
+    const info = hs[nativeHarness];
+    if (info && info.cli === false && info.fallback_harness === "claude" && hs.claude?.cli) {
+      return { harness: "claude", fallbackFrom: nativeHarness };
+    }
+  }
+  return { harness: nativeHarness, fallbackFrom: null };
+}
+
 /** claude harness 會用到的端點（對應 /api/harnesses 的 claude.endpoints） */
 export function claudeEndpoint(provider: string | null, auth: Draft["auth"]): string | null {
   if (!provider) return null;
   if (provider === "anthropic") return auth === "api" ? "anthropic-api" : "anthropic";
-  if (provider === "deepseek" || provider === "minimax" || provider === "moonshot" || provider === "zai") return provider;
+  if (CLAUDE_DIRECT_PROVIDERS.has(provider)) return provider;
   return "openrouter";
 }
 

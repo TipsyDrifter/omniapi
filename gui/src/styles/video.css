@@ -43,9 +43,11 @@
 .vd-mbar .k { font-family: var(--font-label); font-weight: 600; font-size: var(--fs-m10); letter-spacing: 0.12em; color: var(--ink-70); margin-right: 2px; }
 .vd-mbar .vd-cmpbtn { margin-left: auto; }
 .mk-mrow.vd-mrow { grid-template-columns: minmax(0, 1fr) auto; row-gap: 1px; }
+.mk-mrow.vd-mrow.mc-row { grid-template-columns: 22px minmax(0, 1fr) auto; row-gap: 2px; align-items: center; }
 .vd-mrow .mk-price small { font-family: var(--font-sans); font-size: var(--fs-m10); color: var(--ink-70); margin-left: 2px; }
 .vd-mrow .mk-prov { grid-column: 1 / -1; }
 .vd-mrow .vd-caps, .vd-mrow .mk-why { grid-column: 1 / -1; }
+.vd-mrow.mc-row .vd-caps, .vd-mrow.mc-row .mk-why { grid-column: 2 / -1; }
 .vd-mrow .vd-sun { margin-left: 6px; }
 .vd-caps { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 8px; margin-top: 3px; font-family: var(--font-mono); font-size: var(--fs-m10); color: var(--ink-70); font-variant-numeric: tabular-nums; }
 .gl { display: inline-flex; gap: 3px; white-space: nowrap; }
@@ -59,8 +61,8 @@
 .vd-tag.solid { background: var(--ink); color: var(--paper); }
 .vd-tag.dash { border-style: dashed; color: var(--ink-70); border-color: var(--ink-45); }
 .mk-mrow.vd-mrow.gone { background: repeating-linear-gradient(135deg, var(--ink-25) 0 1px, transparent 1px 7px); }
-.mk-mrow.vd-mrow.gone .code, .mk-mrow.vd-mrow.gone .mk-price { color: var(--ink-70); text-decoration: line-through; }
-.vd-mlist { max-height: 352px; }
+.mk-mrow.vd-mrow.gone .mc-name, .mk-mrow.vd-mrow.gone .code, .mk-mrow.vd-mrow.gone .mk-price { color: var(--ink-70); text-decoration: line-through; }
+.vd-mlist { max-height: 452px; }
 .vd-sunwarn { margin-top: 8px; }
 
 /* ---------- 輸出參數：秒數（範圍＝步進＋尺；離散＝按鈕）、聲音 ---------- */

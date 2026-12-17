@@ -1,6 +1,6 @@
 import { Fragment, useDeferredValue, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import type { AALeaderboardRow, GenModel, ModelEntry, ModelsResponse, OrImageParams, SettingsView, Slot } from "@/api/types";
+import type { GenModel, ModelEntry, ModelsResponse, OrImageParams, SettingsView, Slot } from "@/api/types";
 import { SLOTS } from "@/api/types";
 import {
   allModels,
@@ -17,6 +17,7 @@ import {
   isSunset,
   MOD,
   MOD_ORDER,
+  modelUsable,
   money,
   orLineLabel,
   orLineMoney,
@@ -32,9 +33,11 @@ import {
   type Modality,
 } from "@/lib/catalog";
 import { harnessClass, harnessName } from "@/lib/format";
-import { RankBadge, byPopularity, canonicalKeyOf } from "@/components/ModelFilterBar";
+import { canonicalModelKey, channelLabel, cleanModelName, isNonInteractiveVariant } from "@/lib/modelDisplay";
+import { FavoriteStar, ModelCard } from "@/components/ModelCard";
+import { byPopularity, canonicalKeyOf } from "@/components/ModelFilterBar";
 import { useTier } from "@/lib/rwd";
-import { loadModels, refreshModels, useSettings } from "@/store/settings";
+import { loadModels, refreshModels, toggleFavoriteModel, useModelPrefs, useSettings } from "@/store/settings";
 import { useBoard } from "@/store/board";
 import { loadOptions, useMake } from "@/store/make";
 import { audioPricedApart, durTxt, orderRatios, perSecondSpan, perTxt, sortRes, videoPrice, vparams, vUsd, type VideoPrice } from "@/components/make";
@@ -125,12 +128,13 @@ export default function ModelsPage() {
   const idx = useMemo(() => indexById(all), [all]);
   const provOrder = useMemo(() => Object.keys(data?.providers ?? {}), [data]);
   const label = (prov: string) => data?.providers?.[prov]?.label ?? prov;
-  const uOf = (m: ModelEntry) => slotUsable(settings, slotOf(m.provider, data));
+  const uOf = (m: ModelEntry) => modelUsable(m, settings, data);
   const live = useMemo(() => all.filter((m) => !isRetired(m)), [all]);
   const upd = (p: Partial<Filt>) => setF((x) => ({ ...x, ...p }));
 
   const list = useMemo(() => {
-    let l = all.filter((m) => f.mod === "all" || m.modality === f.mod);
+    const allowBatch = dq.includes(":batch") || dq.includes(":offline");
+    let l = all.filter((m) => (f.mod === "all" || m.modality === f.mod) && (allowBatch || !isNonInteractiveVariant(m.id)));
     l = f.status === "sunset" ? l.filter(isSunset) : l.filter((m) => !isRetired(m));
     if (f.dedup) {
       const best = new Map<string, ModelEntry>();
@@ -147,7 +151,7 @@ export default function ModelsPage() {
     if (f.caps.length) l = l.filter((m) => f.caps.every((c) => hasCap(m, c)));
     if (f.usable) l = l.filter((m) => callable(uOf(m)));
     if (f.paretoOnly) l = l.filter((m) => !!(m.aa_metrics?.pareto_cost || m.aa_metrics?.pareto_time));
-    if (dq) l = l.filter((m) => `${m.id} ${m.name ?? ""} ${label(m.provider)} ${m.vendor_label ?? ""}`.toLowerCase().includes(dq));
+    if (dq) l = l.filter((m) => `${m.id} ${m.name ?? ""} ${cleanModelName(m.name, m.id)} ${label(m.provider)} ${m.vendor_label ?? ""}`.toLowerCase().includes(dq));
     const pr = (m: ModelEntry) => provOrder.indexOf(m.provider);
     const st = (m: ModelEntry) => (m.status === "current" ? 0 : m.status === "deprecated" ? 1 : 2);
     const isPar = (m: ModelEntry) => (m.aa_metrics?.pareto_cost || m.aa_metrics?.pareto_time ? 0 : 1);
@@ -161,7 +165,7 @@ export default function ModelsPage() {
     else if (f.sort === "aa_speed")
       l = [...l].sort((a, b) => (b.aa_metrics?.speed_tps ?? -1) - (a.aa_metrics?.speed_tps ?? -1) || byPopularity(a, b) || pr(a) - pr(b));
     else if (f.sort === "sunset") l = [...l].sort((a, b) => (a.shutdown || "9999").localeCompare(b.shutdown || "9999") || st(a) - st(b));
-    else if (f.sort === "name") l = [...l].sort((a, b) => a.id.localeCompare(b.id));
+    else if (f.sort === "name") l = [...l].sort((a, b) => cleanModelName(a.name, a.id).localeCompare(cleanModelName(b.name, b.id)));
     // 熱門：Artificial Analysis 各榜的名次（沒上榜的照供應商、狀態排在後面）
     else if (f.sort === "popular") l = [...l].sort((a, b) => byPopularity(a, b) || pr(a) - pr(b) || st(a) - st(b));
     else l = [...l].sort((a, b) => pr(a) - pr(b) || st(a) - st(b));
@@ -275,10 +279,18 @@ export default function ModelsPage() {
             <span className="n">{cnt(k)}</span>
           </button>
         ))}
+        {data.leaderboards?.boards?.text?.rows?.length ? (
+          <a
+            className="lnk mp-aa-link"
+            href="https://artificialanalysis.ai/leaderboards/models"
+            target="_blank"
+            rel="noreferrer"
+            title="前往 Artificial Analysis 官網檢視完整互動式帕雷托散點圖與評測詳情"
+          >
+            完整榜單與散點圖見 Artificial Analysis 官網 ↗
+          </a>
+        ) : null}
       </div>
-      {f.mod === "text" && data.leaderboards?.boards?.text?.rows?.length ? (
-        <AAParetoPanel data={data} idx={idx} selected={selected} pick={pick} />
-      ) : null}
       <div className="mp-grid">
         <aside className="mf-rail" aria-label="篩選">
           {filterGroups}
@@ -302,7 +314,7 @@ export default function ModelsPage() {
               <option value="provider">依供應商</option>
               <option value="price">單價 低→高</option>
               <option value="sunset">下架日 近→遠</option>
-              <option value="name">依 id</option>
+              <option value="name">依名稱</option>
             </select>
             <button type="button" className="btn fbtn" aria-expanded={fopen} onClick={() => setFopen((v) => !v)}>
               篩選{activeCount ? ` · ${activeCount}` : ""} ▾
@@ -344,7 +356,7 @@ function ModelsHead({ data }: { data: ModelsResponse | null }) {
         Models
       </h2>
       <span className="zh">模型</span>
-      <span className="sub">查閱各模態模型的價格、能力與下架日；實際使用時在聊天、生成或新委託裡挑選</span>
+      <span className="sub">查閱各模態模型的價格、能力與下架日；實際使用時在派工、聊天或生成裡挑選</span>
       {data ? (
         <span className="aside x-s mp-meta">
           <span>
@@ -474,7 +486,8 @@ function ModelList(props: {
   setGoneOpen: (v: boolean) => void;
 }) {
   const { f, upd, setF, list, all, data, settings, selected, wide, pick, goneOpen, setGoneOpen } = props;
-  const label = (prov: string) => data.providers?.[prov]?.label ?? prov;
+  const prefs = useModelPrefs();
+  const favSet = useMemo(() => new Set(prefs.favorites.map((x) => canonicalModelKey(x))), [prefs.favorites]);
   const caps = f.mod === "all" ? [] : CAPS[f.mod];
   const chips: [string, () => void][] = [];
   if (f.status === "sunset") chips.push(["只看快下架", () => upd({ status: "live", sort: f.sort === "sunset" ? "popular" : f.sort })]);
@@ -486,33 +499,47 @@ function ModelList(props: {
   if (f.q) chips.push([`搜「${f.q}」`, () => upd({ q: "" })]);
 
   const row = (m: ModelEntry) => {
-    const u = slotUsable(settings, slotOf(m.provider, data));
+    const u = modelUsable(m, settings, data);
     const pr = priceMain(m);
     const on = selected?.id === m.id;
     const cls = ["mr", !callable(u) ? "is-blocked" : "", isSunset(m) ? "is-sunset" : "", isRetired(m) ? "is-gone" : ""].filter(Boolean).join(" ");
     const cs = capsOf(m.modality);
+    const title = cleanModelName(m.name, m.id);
+    const isFav = favSet.has(canonicalModelKey(m));
+    const aaMetrics =
+      m.aa_metrics && (m.aa_metrics.cost_per_task != null || m.aa_metrics.time_per_task_min != null || m.aa_metrics.speed_tps != null) ? (
+        <span className="mr-aa">
+          {" · 單題 "}
+          {m.aa_metrics.cost_per_task != null ? `$${m.aa_metrics.cost_per_task.toFixed(2)}` : ""}
+          {m.aa_metrics.time_per_task_min != null ? `${m.aa_metrics.cost_per_task != null ? " / " : ""}${m.aa_metrics.time_per_task_min.toFixed(1)} 分` : ""}
+          {m.aa_metrics.speed_tps != null ? ` / ${Math.round(m.aa_metrics.speed_tps)} tok/s` : ""}
+        </span>
+      ) : null;
+    const extraSub = (
+      <>
+        {f.mod === "all" ? <span>· {MOD[m.modality as Modality]?.zh ?? m.modality}</span> : null}
+        {aaMetrics}
+      </>
+    );
     return (
       <Fragment key={`${m.provider}/${m.id}`}>
-        <button type="button" className={cls} aria-current={on} onClick={() => pick(m.id)} data-model={m.id}>
-          <span className="mr-id">
-            <span className="mf-id">
-              <span className="code">{m.id}</span>
-              <RankBadge m={m} />
-            </span>
-            <small>
-              {m.vendor_label ? `${m.vendor_label} · ` : ""}
-              {m.name ?? ""}
-              {f.mod === "all" ? ` · ${MOD[m.modality as Modality]?.zh ?? m.modality}` : ""}
-              {f.sort !== "provider" ? ` · ${label(m.provider)}` : ""}
-              {m.aa_metrics && (m.aa_metrics.cost_per_task != null || m.aa_metrics.time_per_task_min != null || m.aa_metrics.speed_tps != null) ? (
-                <span className="mr-aa">
-                  {" · AA "}
-                  {m.aa_metrics.cost_per_task != null ? `單題 $${m.aa_metrics.cost_per_task.toFixed(2)}` : ""}
-                  {m.aa_metrics.time_per_task_min != null ? `${m.aa_metrics.cost_per_task != null ? " / " : ""}${m.aa_metrics.time_per_task_min.toFixed(1)} 分` : ""}
-                  {m.aa_metrics.speed_tps != null ? ` / ${Math.round(m.aa_metrics.speed_tps)} tok/s` : ""}
-                </span>
-              ) : null}
-            </small>
+        <div
+          role="button"
+          tabIndex={0}
+          className={cls}
+          aria-current={on}
+          onClick={() => pick(m.id)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              pick(m.id);
+            }
+          }}
+          data-model={m.id}
+        >
+          <span className="mr-id mr-id-card">
+            <FavoriteStar active={isFav} modelName={title} onToggle={() => void toggleFavoriteModel(m)} />
+            <ModelCard model={m} providerLabels={data.providers} extraSub={extraSub} />
           </span>
           <span className="mr-tags">
             <UsedTags settings={settings} id={m.id} />
@@ -541,7 +568,7 @@ function ModelList(props: {
           <span className="mr-st">
             <SunStamp m={m} />
           </span>
-        </button>
+        </div>
         {on && !wide ? (
           <div className="md-inline">
             <Detail m={m} data={data} settings={settings} pick={pick} inline />
@@ -746,7 +773,9 @@ function GroupHead({ prov, n, data, settings }: { prov: string; n: number; data:
 
 function Detail({ m, data, settings, pick, inline }: { m: ModelEntry; data: ModelsResponse; settings: SettingsView | null; pick: (id: string) => void; inline: boolean }) {
   const slot = slotOf(m.provider, data);
-  const u = slotUsable(settings, slot);
+  const slotU = slotUsable(settings, slot);
+  const u = modelUsable(m, settings, data);
+  const passOnly = Boolean(m.via_pass && !callable(slotU));
   const prov = data.providers?.[m.provider];
   const h = m.modality === "text" && prov?.harness ? String(prov.harness) : null;
   const used = usedBy(settings, m.id);
@@ -765,12 +794,15 @@ function Detail({ m, data, settings, pick, inline }: { m: ModelEntry; data: Mode
   const caps = capList(m);
   const L = slot ? settings?.providers[slot]?.label ?? slot : m.provider;
   const [copied, setCopied] = useState(false);
+  const prefs = useModelPrefs();
+  const isFav = prefs.favorites.some((x) => canonicalModelKey(x) === canonicalModelKey(m));
+  const title = cleanModelName(m.name, m.id);
   return (
     <div className="md-pane" aria-label="模型詳情">
       <div className="hd">
         <div className="row">
           <span className="k10">
-            {m.vendor_label ? `經 ${prov?.label ?? m.provider} · 原廠 ${m.vendor_label}` : prov?.label ?? m.provider} · {MOD[m.modality as Modality]?.zh ?? m.modality}
+            {channelLabel(m.provider, data.providers)} · {MOD[m.modality as Modality]?.zh ?? m.modality}
           </span>
           {h ? (
             <span className={`hm ${harnessClass(h)}`} style={{ fontSize: "var(--fs-m11)" }}>
@@ -783,8 +815,15 @@ function Detail({ m, data, settings, pick, inline }: { m: ModelEntry; data: Mode
             </button>
           ) : null}
         </div>
-        <h3>{m.id}</h3>
-        <span className="nm">{m.name ?? ""}</span>
+        <div className="md-title-row">
+          <h3>{title}</h3>
+          <FavoriteStar active={isFav} modelName={title} onToggle={() => void toggleFavoriteModel(m)} />
+        </div>
+        <span className="mc-sub">
+          <span className="mc-chan">{channelLabel(m.provider, data.providers)}</span>
+          <span className="mc-dot" aria-hidden="true">·</span>
+          <span className="code">{m.id}</span>
+        </span>
         {m.aliases?.length ? (
           <span className="x-dim" style={{ fontSize: "var(--fs-m11)" }}>
             別名{" "}
@@ -830,7 +869,13 @@ function Detail({ m, data, settings, pick, inline }: { m: ModelEntry; data: Mode
         </div>
       ) : null}
       <div className="body">
-        {!callable(u) && slot ? (
+        {passOnly ? (
+          <div className="sec">
+            <div className="dp-note">
+              <b>目前由 OmniAPI Pass 通道提供</b>：不需填寫個人 {L} 金鑰即可直接呼叫，會優先扣抵你的 Pass 額度。
+            </div>
+          </div>
+        ) : !callable(u) && slot ? (
           <div className="sec">
             <div className="blocked">
               <b>{u === "off" ? `${L} 停用中` : u === "none" ? `${L} 沒有 key` : `${L} 的 key 不通`}</b>
@@ -1078,16 +1123,6 @@ function normMatchId(id: string): string {
   return s.replace(/\./g, "-");
 }
 
-function resolveBoardCatalogId(row: AALeaderboardRow, idx: Map<string, ModelEntry>): string | null {
-  const ids = row.ids ?? [];
-  // 優先挑選直連 id，再退回經 OpenRouter 的 vendor/id
-  const sorted = [...ids].sort((a, b) => (a.id.includes("/") ? 1 : 0) - (b.id.includes("/") ? 1 : 0));
-  for (const item of sorted) {
-    if (idx.has(item.id)) return item.id;
-  }
-  return null;
-}
-
 /** 模型詳情欄：Artificial Analysis 多維度基準與思考強度曲線 */
 function AADetailSection({ m, data }: { m: ModelEntry; data: ModelsResponse }) {
   const aa = m.aa_metrics;
@@ -1110,12 +1145,17 @@ function AADetailSection({ m, data }: { m: ModelEntry; data: ModelsResponse }) {
 
   return (
     <div className="sec">
-      <span className="k10">Artificial Analysis 實測基準</span>
+      <div className="aa-sec-hd">
+        <span className="k10">Artificial Analysis 實測基準</span>
+        <a className="lnk aa-ext" href="https://artificialanalysis.ai/leaderboards/models" target="_blank" rel="noreferrer">
+          官網 ↗
+        </a>
+      </div>
       <table className="ptab">
         <tbody>
           {badge ? (
             <tr>
-              <td>{badge.label}榜名次</td>
+              <td style={{ whiteSpace: "nowrap" }}>{badge.label}榜名次</td>
               <td className="v">
                 #{badge.rank}
                 {badge.score != null ? `（${badge.board === "text" ? `指數 ${badge.score}` : `Elo ${Math.round(badge.score)}`}）` : ""}
@@ -1190,229 +1230,5 @@ function AADetailSection({ m, data }: { m: ModelEntry; data: ModelsResponse }) {
         </div>
       ) : null}
     </div>
-  );
-}
-
-/** 文字模態頂部：Artificial Analysis 帕雷托前緣散點圖（智慧 × 單題成本／耗時）＋前緣清單 */
-function AAParetoPanel({
-  data,
-  idx,
-  selected,
-  pick,
-}: {
-  data: ModelsResponse;
-  idx: Map<string, ModelEntry>;
-  selected: ModelEntry | null;
-  pick: (id: string) => void;
-}) {
-  const board = data.leaderboards?.boards?.text;
-  const rows = board?.rows ?? [];
-  const [axis, setAxis] = useState<"cost" | "time">("cost");
-  const [open, setOpen] = useState(true);
-  const [hoverRank, setHoverRank] = useState<number | null>(null);
-
-  const pts = useMemo(() => {
-    const out: {
-      row: AALeaderboardRow;
-      xVal: number;
-      yVal: number;
-      pareto: boolean;
-      catalogId: string | null;
-    }[] = [];
-    for (const r of rows) {
-      const yVal = r.score;
-      const xVal = axis === "cost" ? r.cost_per_task : r.time_per_task_min;
-      if (typeof yVal !== "number" || typeof xVal !== "number" || xVal <= 0) continue;
-      const pareto = axis === "cost" ? !!r.pareto_cost : !!r.pareto_time;
-      out.push({ row: r, xVal, yVal, pareto, catalogId: resolveBoardCatalogId(r, idx) });
-    }
-    return out;
-  }, [rows, axis, idx]);
-
-  if (!pts.length) return null;
-
-  const W = 560;
-  const H = 216;
-  const PAD = { l: 42, r: 22, t: 18, b: 30 };
-  const pw = W - PAD.l - PAD.r;
-  const ph = H - PAD.t - PAD.b;
-
-  const logs = pts.map((p) => Math.log10(p.xVal));
-  const minLog = Math.floor(Math.min(...logs) * 2) / 2 - 0.12;
-  const maxLog = Math.ceil(Math.max(...logs) * 2) / 2 + 0.12;
-  const ys = pts.map((p) => p.yVal);
-  const minY = Math.max(0, Math.floor(Math.min(...ys) / 5) * 5 - 2);
-  const maxY = Math.ceil(Math.max(...ys) / 5) * 5 + 2;
-
-  const xPx = (v: number) => PAD.l + ((Math.log10(v) - minLog) / Math.max(0.1, maxLog - minLog)) * pw;
-  const yPx = (v: number) => PAD.t + (1 - (v - minY) / Math.max(1, maxY - minY)) * ph;
-
-  const frontier = [...pts.filter((p) => p.pareto)].sort((a, b) => a.xVal - b.xVal);
-  const frontierTable = [...frontier].sort((a, b) => b.yVal - a.yVal);
-  const polyPoints = frontier.map((p) => `${xPx(p.xVal).toFixed(1)},${yPx(p.yVal).toFixed(1)}`).join(" ");
-
-  const xTicks = axis === "cost" ? [0.05, 0.2, 1, 5, 25] : [0.5, 1.5, 5, 15, 45];
-  const validXTicks = xTicks.filter((t) => Math.log10(t) >= minLog && Math.log10(t) <= maxLog);
-  const yStep = maxY - minY > 24 ? 10 : 5;
-  const yTicks: number[] = [];
-  for (let y = Math.ceil(minY / yStep) * yStep; y <= maxY; y += yStep) yTicks.push(y);
-
-  const selNorm = selected ? canonicalKeyOf(selected) : null;
-  const isSel = (p: (typeof pts)[number]) =>
-    !!(selected && (p.catalogId === selected.id || (p.catalogId && idx.get(p.catalogId) && canonicalKeyOf(idx.get(p.catalogId)!) === selNorm)));
-  const activePt = pts.find((p) => p.row.rank === hoverRank) ?? pts.find(isSel) ?? frontierTable[0] ?? pts[0];
-
-  return (
-    <section className="aa-panel" aria-label="Artificial Analysis 帕雷托前緣與多維度排行">
-      <div className="aa-head">
-        <div className="aa-title">
-          <b>Artificial Analysis 帕雷托前緣</b>
-          <span className="aa-ver">
-            {board?.version ?? "Intelligence Index"} · 越靠左上代表同級智慧下{axis === "cost" ? "單題成本越低" : "單題耗時越快"}
-          </span>
-        </div>
-        <div className="aa-ctrl">
-          <div className="mk-seg mf-seg" role="group" aria-label="帕雷托橫軸指標">
-            <button type="button" aria-pressed={axis === "cost"} onClick={() => setAxis("cost")}>
-              智慧 × 單題成本
-            </button>
-            <button type="button" aria-pressed={axis === "time"} onClick={() => setAxis("time")}>
-              智慧 × 單題耗時
-            </button>
-          </div>
-          <button type="button" className="btn soft" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
-            {open ? "收起圖表" : "展開圖表"}
-          </button>
-        </div>
-      </div>
-      {open ? (
-        <div className="aa-body">
-          <div className="aa-plot">
-            <svg viewBox={`0 0 ${W} ${H}`} className="aa-svg" role="img" aria-label={axis === "cost" ? "智慧指數對單題成本散點圖" : "智慧指數對單題耗時散點圖"}>
-              {yTicks.map((yt) => {
-                const y = yPx(yt);
-                return (
-                  <g key={`y-${yt}`}>
-                    <line x1={PAD.l} y1={y} x2={W - PAD.r} y2={y} className="aa-grid" />
-                    <text x={PAD.l - 6} y={y + 3.5} textAnchor="end" className="aa-tick">
-                      {yt}
-                    </text>
-                  </g>
-                );
-              })}
-              {validXTicks.map((xt) => {
-                const x = xPx(xt);
-                return (
-                  <g key={`x-${xt}`}>
-                    <line x1={x} y1={PAD.t} x2={x} y2={H - PAD.b} className="aa-grid v" />
-                    <text x={x} y={H - 10} textAnchor="middle" className="aa-tick">
-                      {axis === "cost" ? `$${xt}` : `${xt}m`}
-                    </text>
-                  </g>
-                );
-              })}
-              <line x1={PAD.l} y1={H - PAD.b} x2={W - PAD.r} y2={H - PAD.b} className="aa-axis" />
-              <line x1={PAD.l} y1={PAD.t} x2={PAD.l} y2={H - PAD.b} className="aa-axis" />
-              <text x={PAD.l + 6} y={PAD.t + 11} className="aa-hint">
-                ↖ 帕雷托最佳方向（高智慧・{axis === "cost" ? "低單題成本" : "快完成時間"}）
-              </text>
-              {frontier.length > 1 ? <polyline points={polyPoints} fill="none" className="aa-line" /> : null}
-              {pts.map((p) => {
-                const cx = xPx(p.xVal);
-                const cy = yPx(p.yVal);
-                const on = isSel(p) || hoverRank === p.row.rank;
-                return (
-                  <g
-                    key={p.row.rank}
-                    className={`aa-pt${p.pareto ? " is-pareto" : ""}${on ? " is-on" : ""}${p.catalogId ? " is-link" : ""}`}
-                    onMouseEnter={() => setHoverRank(p.row.rank)}
-                    onMouseLeave={() => setHoverRank(null)}
-                    onClick={() => p.catalogId && pick(p.catalogId)}
-                  >
-                    <title>
-                      {`${p.row.name}（#${p.row.rank}）· 指數 ${p.yVal} · 單題 ${
-                        p.row.cost_per_task != null ? `$${p.row.cost_per_task.toFixed(2)}` : "—"
-                      } · ${p.row.time_per_task_min != null ? `${p.row.time_per_task_min.toFixed(1)} 分` : "—"}`}
-                    </title>
-                    {on ? <circle cx={cx} cy={cy} r={8.5} className="aa-ring" /> : null}
-                    {p.pareto ? (
-                      <rect x={cx - 3.6} y={cy - 3.6} width={7.2} height={7.2} className="aa-dot pareto" />
-                    ) : (
-                      <circle cx={cx} cy={cy} r={3.3} className="aa-dot" />
-                    )}
-                  </g>
-                );
-              })}
-              {frontier.map((p, i) => {
-                const cx = xPx(p.xVal);
-                const cy = yPx(p.yVal);
-                const nearRight = cx > W - 120;
-                const dy = i % 2 === 0 ? -7 : 13;
-                const shortName = p.row.name.replace(/\s*\([^)]*\)\s*$/, "");
-                return (
-                  <text
-                    key={`lbl-${p.row.rank}`}
-                    x={nearRight ? cx - 6 : cx + 6}
-                    y={Math.max(PAD.t + 10, Math.min(H - PAD.b - 4, cy + dy))}
-                    textAnchor={nearRight ? "end" : "start"}
-                    className="aa-plbl"
-                    onClick={() => p.catalogId && pick(p.catalogId)}
-                  >
-                    {shortName}
-                  </text>
-                );
-              })}
-            </svg>
-            {activePt ? (
-              <div className="aa-readout">
-                <span className="aa-rk n">#{activePt.row.rank}</span>
-                <b>{activePt.row.name}</b>
-                <span className="n">指數 {activePt.row.score?.toFixed(1)}</span>
-                {activePt.row.cost_per_task != null ? <span className="n">單題 ${activePt.row.cost_per_task.toFixed(2)}</span> : null}
-                {activePt.row.time_per_task_min != null ? <span className="n">耗時 {activePt.row.time_per_task_min.toFixed(1)} 分</span> : null}
-                {activePt.row.speed_tps != null ? <span className="n">{Math.round(activePt.row.speed_tps)} tok/s</span> : null}
-                {activePt.catalogId ? (
-                  <button type="button" className="lnk" onClick={() => pick(activePt.catalogId!)}>
-                    查看 <span className="code">{activePt.catalogId}</span> →
-                  </button>
-                ) : null}
-              </div>
-            ) : null}
-          </div>
-          <div className="aa-front">
-            <div className="aa-fh">
-              <span>帕雷托最佳前緣（{frontierTable.length} 款）</span>
-              <span className="r">{axis === "cost" ? "指數 / 單題成本" : "指數 / 單題耗時"}</span>
-            </div>
-            <div className="aa-flist">
-              {frontierTable.map((p) => {
-                const on = isSel(p);
-                return (
-                  <button
-                    key={p.row.rank}
-                    type="button"
-                    className={`aa-frow${on ? " is-on" : ""}`}
-                    disabled={!p.catalogId}
-                    onMouseEnter={() => setHoverRank(p.row.rank)}
-                    onMouseLeave={() => setHoverRank(null)}
-                    onClick={() => p.catalogId && pick(p.catalogId)}
-                  >
-                    <span className="rk n">#{p.row.rank}</span>
-                    <span className="nm">
-                      <b>{p.row.name}</b>
-                      {p.catalogId ? <small className="code">{p.catalogId}</small> : null}
-                    </span>
-                    <span className="val n">
-                      <b>{p.yVal.toFixed(1)}</b>
-                      <small>{axis === "cost" ? `$${p.xVal.toFixed(2)} / 題` : `${p.xVal.toFixed(1)} 分 / 題`}</small>
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-      ) : null}
-    </section>
   );
 }

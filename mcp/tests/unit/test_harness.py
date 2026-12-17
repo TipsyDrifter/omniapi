@@ -70,32 +70,34 @@ def test_routing_errors_and_overrides(tmp_path, monkeypatch):
         r.resolve(RunSpec(prompt="x", model="claude-sonnet-5", auth="api"))
     r_api = HarnessRegistry(_settings(anthropic=True))
     assert r_api.resolve(RunSpec(prompt="x", model="claude-sonnet-5", auth="api")).endpoint == "anthropic-api"
-    with pytest.raises(ValueError, match="OpenRouter"):
-        r.resolve(RunSpec(prompt="x", model="gpt-6-sol", harness="claude"))  # needs openrouter
+    # Direct OpenAI / Google models never silently rewrite to OpenRouter billing when harness='claude' is forced
+    with pytest.raises(ValueError, match="without changing its billing provider"):
+        r.resolve(RunSpec(prompt="x", model="gpt-6-sol", harness="claude"))
     r2 = HarnessRegistry(_settings(openai=True, openrouter=True))
-    spec = r2.resolve(RunSpec(prompt="x", model="gpt-6-sol", harness="claude"))
-    # OpenRouter knows the model under a vendor-prefixed id and bills it: the run becomes an OpenRouter run
+    with pytest.raises(ValueError, match="openai/gpt-6-sol"):
+        r2.resolve(RunSpec(prompt="x", model="gpt-6-sol", harness="claude"))
+    # Explicitly selecting an OpenRouter 'vendor/model' id runs cleanly on Claude Code via OpenRouter
+    spec = r2.resolve(RunSpec(prompt="x", model="openai/gpt-6-sol", harness="claude"))
     assert (spec.endpoint, spec.resolved_model, spec.provider) == ("openrouter", "openai/gpt-6-sol", "openrouter")
     r3 = HarnessRegistry(_settings(openai=True, gemini=True, openrouter=True, deepseek=True))
-    spec = r3.resolve(RunSpec(prompt="x", model="gemini-2.5-pro", harness="claude"))
+    spec = r3.resolve(RunSpec(prompt="x", model="google/gemini-2.5-pro", harness="claude"))
     assert spec.resolved_model == "google/gemini-2.5-pro"
     # the other two harnesses only talk to their own vendor
-    with pytest.raises(ValueError, match="codex harness cannot run 'gemini-3.8-flash'.*Use 'gemini' or 'claude'"):
+    with pytest.raises(ValueError, match="codex harness cannot run 'gemini-3.8-flash'.*Use 'gemini'"):
         r3.resolve(RunSpec(prompt="x", model="gemini-3.8-flash", harness="codex"))
     with pytest.raises(ValueError, match="gemini harness cannot run 'deepseek-flash'.*Use 'claude'\\."):
         r3.resolve(RunSpec(prompt="x", model="deepseek-flash", harness="gemini"))
     assert r3.resolve(RunSpec(prompt="x", model="gpt-6-sol", harness="codex")).resolved_model == "gpt-6-sol"
 
 
-def test_claude_via_openrouter_refuses_a_model_the_gateway_does_not_list(monkeypatch):
-    from omniapi_mcp.harness import registry as reg
-
-    listed = {"openai/gpt-6-sol", "moonshotai/kimi-k3"}
-    monkeypatch.setattr(reg.catalog, "ids", lambda **kw: listed if kw.get("provider") == "openrouter" else set())
+def test_claude_refuses_silent_openrouter_rewrite_for_direct_vendor_models():
+    """Switching harness must never silently switch billing provider from direct vendor to OpenRouter."""
     r = HarnessRegistry(_settings(openai=True, openrouter=True))
-    assert r.resolve(RunSpec(prompt="x", model="gpt-6-sol", harness="claude")).resolved_model == "openai/gpt-6-sol"
-    with pytest.raises(ValueError, match="OpenRouter does not list 'openai/gpt-5.5-pro'"):
-        r.resolve(RunSpec(prompt="x", model="gpt-5.5-pro", harness="claude"))
+    with pytest.raises(ValueError, match="without changing its billing provider"):
+        r.resolve(RunSpec(prompt="x", model="gpt-6-sol", harness="claude"))
+    # Explicit OpenRouter model id works directly
+    spec = r.resolve(RunSpec(prompt="x", model="openai/gpt-6-sol"))
+    assert (spec.harness, spec.endpoint, spec.resolved_model) == ("claude", "openrouter", "openai/gpt-6-sol")
 
 
 def test_codex_command_shape(monkeypatch, tmp_path):

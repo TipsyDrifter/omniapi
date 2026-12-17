@@ -2,7 +2,7 @@
 import type { ArtifactKind, GenKind } from "@/lib/modalities";
 export type { ArtifactKind, GenKind } from "@/lib/modalities";
 
-export type Harness = "claude" | "codex" | "gemini";
+export type Harness = "claude" | "codex" | "gemini" | "qwen" | "kimi" | "vibe" | "grok";
 export type RunState = "starting" | "running" | "done" | "error" | "cancelled" | "dead";
 export const TERMINAL_STATES: readonly RunState[] = ["done", "error", "cancelled", "dead"];
 
@@ -272,14 +272,20 @@ export interface SettingsProvider {
 /** 設定頁的「預設模型」：聊天、派工，加上每一種生成模態 */
 export type DefaultKind = "chat" | "dispatch" | GenKind;
 
+export type PassModality = "text" | "image" | "speech" | "transcription" | "music" | "video" | "dispatch";
+
 export interface PassStateInfo {
   ok: boolean;
+  manifest_version?: number;
   status: "active" | "exhausted" | "expired" | "revoked" | "invalid" | "error" | string;
   label: string;
   budget_usd: number | null;
   spent_usd: number | null;
   remaining_usd: number | null;
-  modalities: ("text" | "image" | "video")[];
+  modalities: PassModality[];
+  providers?: string[];
+  routes?: Record<string, string>;
+  dispatch_harnesses?: string[];
   allowed_models: string[];
   default_models: Record<string, string>;
   expires_at: string | null;
@@ -304,7 +310,7 @@ export interface PassView {
   base_url_source: "settings" | "env" | "default";
   default_base_url: string;
   state: PassStateInfo | null;
-  usable: { text: boolean; image: boolean; video: boolean };
+  usable: Record<PassModality, boolean>;
   low_quota: boolean;
 }
 
@@ -340,6 +346,13 @@ export interface SettingsView {
   video?: Record<keyof VideoSettings, { value: number | boolean; source: "settings" | "env" | "default" }>;
   /** 1.4.1：音樂的設定（Suno 一次回兩首：都收或只收第一首） */
   music?: Record<keyof MusicSettings, { value: boolean; source: "settings" | "env" | "default" }>;
+  /** 模型常用記憶：跨視窗同步的 ★ 最愛與最近使用（settings.json） */
+  models?: ModelPrefs;
+}
+
+export interface ModelPrefs {
+  favorites: string[];
+  recent: string[];
 }
 
 /** settings.json 的 music 一節（1.4.0 起後端就讀，1.4.1 設定頁才有開關） */
@@ -373,6 +386,7 @@ export interface SettingsPatch {
   defaults?: Partial<Record<DefaultKind, string | null>>;
   video?: Partial<{ [K in keyof VideoSettings]: VideoSettings[K] | null }>;
   music?: Partial<{ [K in keyof MusicSettings]: MusicSettings[K] | null }>;
+  models?: { favorites?: string[] | null; recent?: string[] | null } | null;
 }
 
 export interface TestKeyResult {
@@ -405,7 +419,7 @@ export interface ToolInstallJob {
 }
 
 export interface ExternalTool {
-  id: "node" | "ffmpeg" | "claude_code" | "claude_login" | "codex" | "gemini_cli" | string;
+  id: "node" | "ffmpeg" | "claude_code" | "claude_login" | "codex" | "gemini_cli" | "qwen_cli" | "kimi_cli" | "vibe_cli" | "grok_cli" | string;
   name: string;
   found: boolean;
   path: string | null;
@@ -684,7 +698,14 @@ export interface HarnessInfo {
   available: boolean;
   resume: boolean;
   cli?: boolean;
-  /** claude harness 的端點：anthropic（訂閱）／anthropic-api（計費）／deepseek／openrouter */
+  cli_path?: string | null;
+  reason?: string;
+  provider?: string;
+  tool_id?: string;
+  fallback_harness?: string;
+  fallback_ready?: boolean;
+  via_pass?: boolean;
+  /** claude harness 的端點：anthropic（訂閱）／anthropic-api（計費）／deepseek／minimax／moonshot／zai／qwen／openrouter／omni_pass */
   endpoints?: Record<string, boolean>;
 }
 export type HarnessesResponse = Record<string, HarnessInfo>;

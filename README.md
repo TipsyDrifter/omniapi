@@ -3,12 +3,12 @@
 > 跑在自己電腦上的本地 AI 調度中心與多模態創作室：單次**生成**圖片、語音、音樂、逐字稿與短片，跟各家文字模型多輪**聊天**，或**派工**給外部 Agent 進資料夾施工；
 > 你平常用的 Antigravity、Claude Code、Cursor、Windsurf、Codex 都能透過 MCP 一鍵接上同一套能力，終端機裡也有 `omni` 指令。三個入口共用同一個常駐服務、同一面作品牆、同一本帳。
 
-![version](https://img.shields.io/badge/version-1.5.0-1F2330)
+![version](https://img.shields.io/badge/version-1.6.0-1F2330)
 ![platform](https://img.shields.io/badge/platform-Windows%2011-blue)
 ![python](https://img.shields.io/badge/python-3.10%2B-yellow)
 ![license](https://img.shields.io/badge/license-MIT-lightgrey)
 
-**OmniAPI** is a local AI workshop and dispatch center running on `127.0.0.1`. One background daemon serves three doors onto a single SQLite store: a desktop/web GUI (three independent design languages × light/dark/system appearance, live board of agent runs, streaming multi-turn chat with file attachments, branches and effort controls, a generation counter for images / speech / music / transcripts / short videos, a unified works wall, multi-view cost ledgers with a full call inspector drawer, a live-updating model catalog with Artificial Analysis Pareto charts, one-click external tool installation, one-click MCP client wiring, and an optional OmniAPI Pass trial invite-code slot with automatic BYOK fallback), an MCP server for Antigravity, Claude Code, Cursor, Windsurf, Codex CLI, Gemini CLI, VS Code and Claude Desktop (20 tools across six modalities plus agent runs and chat), and the `omni` CLI. Supports 13 direct providers (OpenAI, Anthropic, Google Gemini, DeepSeek, xAI, MiniMax, Moonshot, Z.ai, Qwen, Mistral, OpenRouter, ElevenLabs, kie.ai) plus a self-hostable Cloudflare Worker relay template (`worker/`) for handing out metered invite codes. Agent runs delegate to each vendor's native headless harness — Claude Code, Codex CLI or Gemini CLI. Install as a self-contained Windows desktop app (tray icon + bundled Python) or run from source with `uv`. MIT licensed.
+**OmniAPI** is a local AI workshop and dispatch center running on `127.0.0.1`. One background daemon serves three doors onto a single SQLite store: a desktop/web GUI (three independent design languages × light/dark/system appearance, a clean centered Home desk for starting chats or agent runs, symmetric Dispatch and Chat workspaces with `Ctrl+B` collapsible history sidebars and paper-backed job stubs, unified dual-layer model cards with channel bypass switches and synced `★` favorites, a focused generation counter for images / speech / music / transcripts / short videos, a unified works wall, multi-view cost ledgers with a full call inspector drawer, a live-updating model catalog with Artificial Analysis benchmarks, a unified three-column local tools & MCP wiring hub, and an optional OmniAPI Pass universal cloud gateway with automatic BYOK fallback), an MCP server for Antigravity, Claude Code, Cursor, Windsurf, Codex CLI, Gemini CLI, VS Code and Claude Desktop (20 tools across six modalities plus agent runs and chat), and the `omni` CLI. Supports 13 direct providers (OpenAI, Anthropic, Google Gemini, DeepSeek, xAI, MiniMax, Moonshot, Z.ai, Qwen, Mistral, OpenRouter, ElevenLabs, kie.ai) plus a self-hostable Cloudflare Worker relay template (`worker/`) for metered invite codes across all six modalities and agent dispatch. Agent runs delegate to seven official vendor harnesses — Claude Code, Codex CLI, Gemini CLI, Qwen Code, Kimi Code, Mistral Vibe and Grok Build — with smart Claude Code fallback for Anthropic-compatible vendors. Install as a self-contained Windows desktop app (tray icon + bundled Python) or run from source with `uv`. MIT licensed.
 
 ---
 
@@ -19,28 +19,30 @@ OmniAPI 是一個跑在自己電腦上的常駐服務，把所有 AI 互動清�
 | 動作入口 | 一句話白話 | 檔案權限邊界 | 從哪裡用 |
 |---|---|---|---|
 | **生成（Make）** | **去櫃台領成品**：給一段描述或素材，換回圖片、語音、歌曲、逐字稿與短片 | **不碰專案資料夾**（成品統一存入作品資料夾並登記上牆） | 網頁「生成」、MCP 生成類工具 |
-| **聊天（Chat）** | **坐下來純討論**：跟任何文字模型多輪對話、拖入圖片與文件（PDF、Office、試算表、程式碼）、中途隨時換模型或編輯分岔；模型也能提議生圖或配音，按確認才扣款 | **不碰專案資料夾**（只讀你主動附上的檔案） | 網頁「聊天」或「＋新委託」、MCP `chat`、`omni chat` |
-| **派工（Dispatch）** | **交鑰匙進資料夾施工**：把任務與工作目錄交給原廠 Headless Agent（Claude Code、Codex CLI、Gemini CLI 依模型自動路由），即時監看步驟、追問續接或中途中止 | **會進入指定資料夾讀檔、改檔、跑指令** | 網頁「＋新委託」、MCP `run_agent`、`omni run` |
+| **聊天（Chat）** | **坐下來純討論**：跟任何文字模型多輪對話、拖入圖片與文件（PDF、Office、試算表、程式碼）、中途隨時換模型或編輯分岔；模型也能提議生圖或配音，按確認才扣款 | **不碰專案資料夾**（只讀你主動附上的檔案） | 首頁、網頁「聊天」、MCP `chat`、`omni chat` |
+| **派工（Dispatch）** | **交鑰匙進資料夾施工**：把任務與工作目錄交給各廠官方 Headless Agent（Claude Code、Codex CLI、Gemini CLI、Qwen Code、Kimi Code、Mistral Vibe、Grok Build 依模型自動路由並支援相容端點智慧兜底），即時監看步驟、追問續接或中途中止 | **會進入指定資料夾讀檔、改檔、跑指令** | 首頁、網頁「派工」、MCP `run_agent`、`omni run` |
 
 **短片與多模態**：支援文生影片與首尾幀圖生影片，可走 OpenRouter（Wan、Kling、Veo、Grok Imagine、Seedance 等）或以 Google key 直連 Gemini Omni（需開 Gemini API 付費層，自帶聲音）。由於短片一送出即計費且上游無法取消，網頁端每支送出前必經金額確認單，MCP 端則預設單支 $1 硬上限把關。**圖片**除 OpenAI 與 Google Nano Banana 外，同一把 OpenRouter key 也能直接呼叫 FLUX、Seedream、Grok Imagine、Qwen、Recraft 等模型；**Suno** 每次生成的雙曲預設兩首都收進作品牆。
 
-**挑模型與動態目錄**：所有挑選器預設依 [Artificial Analysis](https://artificialanalysis.ai) 排行榜名次排序（標示 `AA #n`）並跨通道自動去重（優先使用已設定的原廠直連），支援關鍵字搜尋、原廠多選、能力篩選與推理模型的思考強度（Effort）調整；「模型」頁另提供 AA 帕雷托前緣散點圖（智慧 × 單題成本／耗時）。目錄會在啟動時即時查詢各家線上名單，自動對照公開社群表補齊新文字模型單價與能力，並在背景熱更新遠端目錄與排行榜快取，不用重裝軟體就能跟上新模型。
+**雙層模型名片、最愛釘選與動態目錄**：全站統一以清晰的人類可讀名稱呈現模型、副標標示「通道 · 實際代號」（預設自動濾除 `:batch` 非即時變體），可按 `★` 釘選常用模型跨視窗置頂，具備多通道時也能直接在右側小籤切換原廠直連或 OpenRouter。所有挑選器預設依 [Artificial Analysis](https://artificialanalysis.ai) 排行榜名次排序（標示 `AA #n` 與帕雷托最佳），支援關鍵字搜尋、原廠多選、能力篩選與推理模型的思考強度（Effort）調整；目錄會在啟動時即時查詢各家線上名單，自動對照公開社群表補齊新文字模型單價與能力，並在背景熱更新遠端目錄與排行榜快取，不用重裝軟體就能跟上新模型。
 
-**同一面作品牆與兩本透明帳**：「看板」即時呈現執行中的 Agent 票券與活動流；不論從網頁生成頁還是外部 Agent 呼叫，產出的圖、音、歌、歌詞、逐字稿與短片全部自動收進「作品牆」。「費用」頁的派工帳與聊天・生成帳支援依模態、模型、Agent 與日期分段檢視，期間可切換今日、本月、7／30／90 天、全部或自訂起迄日，並內建**呼叫紀錄檢視器**——連外部 Agent 透過 MCP 呼叫的單次文字問答（`complete_text`）都能點開閱讀完整提示詞、思考過程與回覆，一鍵帶入聊天頁接著追問。
+**獨立置中首頁、雙生工作台與兩本透明帳**：打開首頁是沒有側欄干擾的置中對話框，可當場切換要先聊天還是交辦派工；進到「派工」與「聊天」兩頁則擁有完全一致的可拖曳、可按 `Ctrl+B` 一鍵收合側邊欄與置中閱讀軸，派工頂端以紙底橫式工單聯即時呈現回合、耗時、費用與步驟流。不論從網頁生成頁還是外部 Agent 呼叫，產出的圖、音、歌、歌詞、逐字稿與短片全部自動收進「作品牆」。「費用」頁的派工帳與聊天・生成帳支援依模態、模型、Agent 與日期分段檢視，期間可切換今日、本月、7／30／90 天、全部或自訂起迄日，並內建**呼叫紀錄檢視器**——連外部 Agent 透過 MCP 呼叫的單次文字問答（`complete_text`）都能點開閱讀完整提示詞、思考過程與回覆，一鍵帶入聊天頁接著追問。
 
-**設定頁、試玩邀請碼與護眼雙軸外觀**：支援 **13 家供應商原廠直連**，貼上 API key、按「測試」（僅列模型清單，不扣款）、存檔即刻生效免重啟；也內建 **OmniAPI Pass 試玩邀請碼通道**，輸入邀請碼免填 API key 即可體驗文字與生圖，額度用盡時會溫柔提示並自動無縫接軌個人 BYOK key。三級別名（`cheap`／`standard`／`strong`）、七項預設模型、外觀風格（`孔版印務`／`京・霜月`／`現代素箋` × 淺色／深色／跟隨系統）、聊天內文欄寬、外部工具一鍵代裝（可攜式 `ffmpeg` 與 Agent CLI）與**多客戶端 MCP 連接中心**都在這裡一頁搞定。第一次打開且尚未設定任何 key 時，會有首次啟動引導帶你輸入邀請碼或一次填妥多把個人 API key 完成開箱。
+**設定頁、試玩邀請碼通用閘道與護眼雙軸外觀**：支援 **13 家供應商原廠直連**，貼上 API key、按「測試」（僅列模型清單，不扣款）、存檔即刻生效免重啟；也內建 **OmniAPI Pass 試玩邀請碼通用閘道**，依邀請碼方案動態解鎖文字、圖片、語音、轉錄、音樂、短片與 Agent 派工（免填個人 API key 即可手選方案涵蓋的各廠模型，額度用盡時溫柔提示並自動無縫接軌個人 BYOK key）。三級別名（`cheap`／`standard`／`strong`）、七項預設模型、外觀風格（`孔版印務`／`京・霜月`／`現代素箋` × 淺色／深色／跟隨系統）、聊天內文欄寬、以及統一三欄式的**本機工具一鍵代裝與多客戶端 MCP 連接中心**都在這裡一頁搞定。第一次打開且尚未設定任何 key 時，會有首次啟動引導帶你輸入邀請碼或一次填妥多把個人 API key 完成開箱。
 
 畫面會隨視窗寬度重排：寬螢幕、半個螢幕、平板到手機寬度都排得開；窄的時候導覽改成底部分頁列。
 
-![看板：最近一次派工的活動流——agent 讀了哪些檔、改了什麼、最後回報了什麼](gui/screenshots/board.png)
+![首頁：沒有側邊欄打擾的置中對話框，同一張卡片可直接切換先聊天還是交辦派工](gui/screenshots/home.png)
+
+![派工工作台：左側可拖曳或按 Ctrl+B 收合的工單清單、頂端紙底橫式工單聯，以及完整活動流與底部追問框](gui/screenshots/board.png)
 
 | 聊天 | 費用 |
 |---|---|
 | ![聊天頁：可拖曳側欄、附了圖與檔案的訊息、對話裡生成的作品，回覆可以切換版本](gui/screenshots/chat.png) | ![費用頁：派工帳與聊天・生成帳分段子視圖，以及下方呼叫紀錄檢視器](gui/screenshots/costs.png) |
 
-![生成頁的圖片分頁：模型清單照熱門排、名稱旁標 AA 名次，上方是搜尋、排序、廠商與能力的篩選列；選了經 OpenRouter 的 FLUX 模型，比例 16:9，預估照 OpenRouter 名單上的價格](gui/screenshots/make.png)
+![生成頁的圖片分頁：未送出前右側出件口預設收起，把空間留給提示詞與雙層模型名片（支援 ★ 最愛釘選與通道切換）；選了經 OpenRouter 的 FLUX 3 Image、比例 16:9](gui/screenshots/make.png)
 
-![生成頁的影片分頁：從作品牆「拿去做影片」放進首幀，alibaba/wan-3.0、5 秒 480p、預估約 $0.25；模型清單裡有標「Google 直連」的 Gemini Omni；右邊出件口裡做好的短片正在播](gui/screenshots/video.png)
+![生成頁的影片分頁：從作品牆「拿去做影片」放進首幀，雙層名片標示 Wan 3.0 與 Google 直連的 Gemini Omni 1.1 Flash，5 秒 480p 預估約 $0.25](gui/screenshots/video.png)
 
 | 作品牆 | 作品詳情 |
 |---|---|
@@ -48,13 +50,13 @@ OmniAPI 是一個跑在自己電腦上的常駐服務，把所有 AI 互動清�
 
 | 設定 | 模型 |
 |---|---|
-| ![設定頁〈01 供應商與 API key〉：頂部 OmniAPI Pass 體驗通道餘額面板與 13 家供應商直連](gui/screenshots/settings.png) | ![模型頁〈文字〉：Artificial Analysis 帕雷托前緣互動散點圖（智慧 × 單題成本）與熱門排序清單](gui/screenshots/models.png) |
+| ![設定頁〈01 供應商與 API key〉：頂部 OmniAPI Pass 體驗通道能力面板與 13 家供應商直連](gui/screenshots/settings.png) | ![模型頁〈文字〉：雙層模型名片、AA 名次與帕雷托標章，以及右側單題成本／耗時／速度詳情](gui/screenshots/models.png) |
 
 <img src="gui/screenshots/mobile.png" alt="手機寬度的聊天：上方是返回列與「⋯」，訊息與附件照寬度重排" width="300" align="right">
 
 <sub>截圖裡的專案、對話、作品、金額與 key 都是示範資料：作品是用程式畫出來、合成出來的圖與聲音，key 是假的字串。右邊是手機寬度的聊天頁。</sub>
 
-支援的供應商（13 家原廠直連 ＋ OmniAPI Pass 試玩邀請碼）：OpenAI、Anthropic、Google Gemini（含 Gemini Omni 影片與 Lyria 音樂）、DeepSeek、xAI、MiniMax、Moonshot（Kimi）、Z.ai（GLM）、Qwen、Mistral、OpenRouter（長尾文字模型、FLUX 等圖片模型、短片）、ElevenLabs、kie.ai（Suno）。其中 Claude、DeepSeek、OpenRouter、MiniMax、Moonshot 與 Z.ai 皆支援 Claude Code 派工；模型名單在啟動時向各家即時查詢，`cheap`／`standard`／`strong` 三個等級別名會對到當下設定的模型。
+支援的供應商（13 家原廠直連 ＋ OmniAPI Pass 試玩邀請碼）：OpenAI、Anthropic、Google Gemini（含 Gemini Omni 影片與 Lyria 音樂）、DeepSeek、xAI、MiniMax、Moonshot（Kimi）、Z.ai（GLM）、Qwen、Mistral、OpenRouter（長尾文字模型、FLUX 等圖片模型、短片）、ElevenLabs、kie.ai（Suno）。派工支援 7 家官方 Agent CLI（Claude Code、Codex CLI、Gemini CLI、Qwen Code、Kimi Code、Mistral Vibe、Grok Build），且 Moonshot、Qwen、DeepSeek、MiniMax、Z.ai 與 OpenRouter 皆支援透過本機 Claude Code 相容端點直接派工；模型名單在啟動時向各家即時查詢，`cheap`／`standard`／`strong` 三個等級別名會對到當下設定的模型。
 
 <br clear="right">
 
@@ -62,8 +64,8 @@ OmniAPI 是一個跑在自己電腦上的常駐服務，把所有 AI 互動清�
 
 - Windows 11（開發與測試都在這上面；其他平台沒有驗證過）
 - 至少一家供應商的 API key，或一組 OmniAPI Pass 試玩邀請碼
-- 要派工的話，另外安裝對應的 harness CLI 並登入：
-  [Claude Code](https://docs.claude.com/claude-code)（`claude`）、[Codex CLI](https://github.com/openai/codex)（`codex`）、[Gemini CLI](https://github.com/google-gemini/gemini-cli)（`gemini`）。只裝你會用到的就好。**桌面版也不附這些 CLI**——要用 Claude 派工，要自己裝好並登入 Claude Code
+- 要派工的話，安裝你會用到的官方 harness CLI（設定頁與派工頁也支援一鍵代裝）：
+  [Claude Code](https://docs.claude.com/claude-code)（`claude`）、[Codex CLI](https://github.com/openai/codex)（`codex`）、[Gemini CLI](https://github.com/google-gemini/gemini-cli)（`gemini`）、[Qwen Code](https://github.com/QwenLM/qwen-code)（`qwen`）、[Kimi Code](https://github.com/MoonshotAI/kimi-code)（`kimi`）、[Mistral Vibe](https://github.com/mistralai/mistral-vibe)（`vibe`）、[Grok Build](https://github.com/xai-org/grok-build)（`grok`）。只裝你會用到的就好（裝好 Claude Code 就能同時兜底跑 DeepSeek、Qwen、Moonshot、MiniMax、Z.ai 與 OpenRouter）。**桌面版也不附這些 CLI**——要用 Claude 訂閱派工，要自己裝好並登入 Claude Code
 - 用 zip 安裝的話另外要 [uv](https://docs.astral.sh/uv/)（會自己準備 Python 3.10）；從原始碼打包 GUI 才需要 Node.js 20.19 以上或 22.12 以上。桌面版安裝包已經帶著 Python 與網頁介面，這兩個都不用裝
 
 ## 安裝
@@ -75,11 +77,11 @@ OmniAPI 是一個跑在自己電腦上的常駐服務，把所有 AI 互動清�
 
 ### 方法一：桌面版安裝包
 
-1. 到 [Releases](https://github.com/TipsyDrifter/omniapi/releases) 下載 `OmniAPI_1.5.0_x64-setup.exe`
+1. 到 [Releases](https://github.com/TipsyDrifter/omniapi/releases) 下載 `OmniAPI_1.6.0_x64-setup.exe`
 2. 執行它。Windows 可能會跳出藍色的「Windows 已保護您的電腦」（SmartScreen）：按「**其他資訊**」，再按「**仍要執行**」。
    會這樣是因為這個安裝包**沒有程式碼簽章**——簽章憑證是付費的，個人開發者不容易申請到，Windows 認不得發行者就會先擋一下。想確認下載的檔案沒被動過，可以對 Release 裡 `SHA256SUMS.txt` 的雜湊：
    ```powershell
-   Get-FileHash .\OmniAPI_1.5.0_x64-setup.exe -Algorithm SHA256
+   Get-FileHash .\OmniAPI_1.6.0_x64-setup.exe -Algorithm SHA256
    ```
 3. 安裝不需要系統管理員權限，預設裝在 `%LOCALAPPDATA%\OmniAPI`
 4. 打開 OmniAPI（安裝程式最後一頁可以直接勾選執行，或從開始功能表打開）。右下角系統匣會出現 OmniAPI 的圖示，視窗裡先是「正在啟動」頁：**第一次開要等半分鐘左右**（剛裝好的檔案第一次被讀比較慢），之後幾秒就好
@@ -89,10 +91,10 @@ OmniAPI 是一個跑在自己電腦上的常駐服務，把所有 AI 互動清�
 
 ### 方法二：zip＋終端機
 
-到 Releases 下載 `omniapi-v1.5.0.zip`，解壓縮後：
+到 Releases 下載 `omniapi-v1.6.0.zip`，解壓縮後：
 
 ```bash
-cd omniapi-v1.5.0/mcp
+cd omniapi-v1.6.0/mcp
 uv sync
 uv run omni serve
 ```
@@ -158,14 +160,14 @@ uv run omni serve
 
 桌面版按系統匣圖示就會打開視窗；zip 安裝的話用瀏覽器打開 <http://127.0.0.1:7788/>。兩邊看到的是同一個服務、同一份資料，可以同時開著。
 
-- **看板**：執行中的 Agent 以票券顯示，右邊是即時活動流；下面是歷史派工與兩本帳摘要
-- **＋新委託**：切換「派工」或「聊天」。派工指定模型與工作目錄交給工班施工；聊天只要選模型即可開聊
-- **聊天**：可自由拖曳寬度的對話清單與多輪對話，輸入列上方隨時換下一則要用的模型、調整思考強度（Effort）、改 system prompt，表頭 `⋯` 支援改名、匯出 Markdown 與封存刪除。訊息可附圖片與各類檔案；回覆可重新生成、舊訊息可編輯另開分岔（`‹ 1/2 ›` 切換）；模型提議生圖或配音時按確認才會執行，成品直接顯示於對話並收進作品牆
-- **生成**：生圖（放一張來源圖即變改圖）、語音、音樂、轉錄、短片。送出前顯示預估費用（短片另有確認單）；送出後可離開頁面，成品留在右側出件口
+- **首頁（點左上角 `OmniAPI 制作所`）**：沒有側邊欄打擾的置中對話框，同一張卡片可直接切換「聊天」或「派工」（自動記憶上次選擇），送出後順勢進入對應工作台；背景若有執行中派工會於下方露出單行進度提示
+- **派工**：與聊天頁同骨架的雙欄工作台——左欄工單清單支援拖曳寬度、即時搜尋與 `Ctrl+B` 一鍵收合專注模式，也可按 `＋ 新派工` 原地開單；右欄頂端為紙底高密度橫式工單聯（即時回合、耗時、費用與中止），下方為完整活動流與貼底追問框
+- **聊天**：可自由拖曳寬度並支援 `Ctrl+B` 一鍵收合的對話清單與多輪對話，輸入列上方隨時換下一則要用的模型、調整思考強度（Effort）、改 system prompt，表頭 `⋯` 支援改名、匯出 Markdown 與封存刪除。訊息可附圖片與各類檔案；回覆可重新生成、舊訊息可編輯另開分岔（`‹ 1/2 ›` 切換）；模型提議生圖或配音時按確認才會執行，成品直接顯示於對話並收進作品牆
+- **生成**：生圖（放一張來源圖即變改圖）、語音、音樂、轉錄、短片。未送出前右側出件口預設收起不佔寬度；送出前顯示預估費用（短片另有確認單），送出後滑出專注出件口僅呈現本次同模態作品方便比稿，離開頁面仍繼續執行
 - **作品**：集中展示所有入口產出的成品，可依模態、來源、模型、日期篩選；點開看大圖、播放音影、查閱提示詞、費用與改圖衍生關係，並可一鍵「拿去改圖／做影片」
 - **費用**：兩本帳支援依模態、模型、Agent 與日期分段切換，以及今日／本月／7／30／90 天／全部／自訂區間檢視，並內建**呼叫紀錄檢視器**（點開即可閱讀單次 `complete_text` 文字呼叫或工具呼叫的完整提示詞、思考內容與回覆，並可一鍵帶入聊天續問）
-- **模型**：跨模態模型目錄、價格、能力、下架日提醒與 **AA 帕雷托前緣互動散點圖**（智慧 × 單題成本／單題耗時）；預設照 Artificial Analysis 名次排列，支援手動「重新整理目錄」拉取最新遠端目錄與社群定價
-- **設定**：OmniAPI Pass 試玩邀請碼額度面板、13 家供應商 API key、等級別名、預設模型（含影片單支上限與等待時間）、雙軸外觀系統（`孔版印務`／`京・霜月`／`現代素箋` × 淺色／深色／跟隨系統）、聊天內文欄寬與送出鍵、服務資訊、外部工具偵測與一鍵代裝、以及**多客戶端 MCP 連接中心**
+- **模型**：跨模態雙層模型名片目錄、價格、能力、下架日提醒，以及 AA 名次、帕雷托最佳標章與單題成本／耗時／輸出速度（`tok/s`）指標；支援 `★` 釘選最愛與手動「重新整理目錄」拉取最新遠端目錄與社群定價
+- **設定**：OmniAPI Pass 試玩邀請碼通用閘道面板、13 家供應商 API key、等級別名、預設模型（含影片單支上限與等待時間）、雙軸外觀系統（`孔版印務`／`京・霜月`／`現代素箋` × 淺色／深色／跟隨系統）、聊天內文欄寬與送出鍵、服務資訊、以及統一三欄式的**本機工具一鍵代裝與多客戶端 MCP 連接中心**
 
 視窗窄到手機寬度時，導覽自動切換為底部分頁列（模型與設定收在「更多」裡）。操作細節見 [USER_GUIDE.md](USER_GUIDE.md)。
 

@@ -96,6 +96,12 @@ _MOD.require_keys(set(DefaultModelsSettings.model_fields) | {"image"}, DEFAULT_K
 
 MAX_KEY_LEN = 500
 MAX_MODEL_LEN = 200
+MAX_FAVORITE_MODELS = 100
+MAX_RECENT_MODELS = 24
+MODELS_FIELDS: dict[str, int] = {
+    "favorites": MAX_FAVORITE_MODELS,
+    "recent": MAX_RECENT_MODELS,
+}
 
 #: settings.json ``video`` (1.4-M3): field -> (type, lowest, highest); the
 #: defaults are ``config.settings.VideoSettings``'s
@@ -166,7 +172,7 @@ def read_overlay(path: Optional[Path] = None) -> dict[str, Any]:
     last: Optional[BaseException] = None
     for attempt in range(READ_RETRIES):
         try:
-            text = p.read_text(encoding="utf-8")
+            text = p.read_text(encoding="utf-8-sig")
         except FileNotFoundError as e:
             if attempt == 0 and not p.exists():
                 return {}
@@ -264,13 +270,37 @@ def _clean_pass_url(value: Any, where: str) -> str:
     return v
 
 
+def _clean_model_list(value: Any, where: str, max_items: int) -> list[str]:
+    if not isinstance(value, list):
+        raise SettingsError(f"{where}: expected a list of model ids")
+    out: list[str] = []
+    seen: set[str] = set()
+    for i, item in enumerate(value):
+        cleaned = _clean_model(item, f"{where}[{i}]")
+        key = cleaned.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(cleaned)
+        if len(out) >= max_items:
+            break
+    return out
+
+
 def normalize_overlay(raw: dict[str, Any], *, strict: bool = False) -> dict[str, Any]:
     """Keep the known, well-formed parts of a settings.json object.
 
     ``strict`` raises :class:`SettingsError` on anything unknown (a PATCH);
     otherwise bad parts are dropped with a warning (a hand-edited file must not
     stop the service from starting)."""
-    out: dict[str, Any] = {"providers": {}, "tiers": {}, "defaults": {}, "pass": {}, **{name: {} for name in VALUE_SECTIONS}}
+    out: dict[str, Any] = {
+        "providers": {},
+        "tiers": {},
+        "defaults": {},
+        "pass": {},
+        "models": {},
+        **{name: {} for name in VALUE_SECTIONS},
+    }
 
     def bad(msg: str) -> None:
         if strict:
@@ -278,7 +308,7 @@ def normalize_overlay(raw: dict[str, Any], *, strict: bool = False) -> dict[str,
         logger.warning("settings.json: ignoring %s", msg)
 
     for k in raw:
-        if k not in ("version", "providers", "tiers", "defaults", "pass", *VALUE_SECTIONS):
+        if k not in ("version", "providers", "tiers", "defaults", "pass", "models", *VALUE_SECTIONS):
             bad(f"unknown section '{k}'")
     provs = raw.get("providers") or {}
     if not isinstance(provs, dict):
@@ -363,6 +393,20 @@ def normalize_overlay(raw: dict[str, Any], *, strict: bool = False) -> dict[str,
                 out["pass"]["enabled"] = v
             else:
                 raise SettingsError(f"pass.{field}: unknown field")
+        except SettingsError as e:
+            bad(str(e))
+    models_raw = raw.get("models") or {}
+    if not isinstance(models_raw, dict):
+        bad("models: expected an object")
+        models_raw = {}
+    for field, v in models_raw.items():
+        if field not in MODELS_FIELDS:
+            bad(f"models.{field}: unknown field ({' / '.join(MODELS_FIELDS)})")
+            continue
+        try:
+            cleaned = _clean_model_list(v, f"models.{field}", MODELS_FIELDS[field])
+            if cleaned:
+                out["models"][field] = cleaned
         except SettingsError as e:
             bad(str(e))
     return {k: v for k, v in out.items() if v}
@@ -471,7 +515,7 @@ def apply_patch(overlay: dict[str, Any], patch: Any) -> tuple[dict[str, Any], li
     settings.json (the environment / built-in value shows through again)."""
     if not isinstance(patch, dict):
         raise SettingsError("expected a JSON object")
-    unknown = set(patch) - {"providers", "tiers", "defaults", "pass", *VALUE_SECTIONS}
+    unknown = set(patch) - {"providers", "tiers", "defaults", "pass", "models", *VALUE_SECTIONS}
     if unknown:
         raise SettingsError(f"unknown fields: {sorted(unknown)}")
     new = json.loads(json.dumps(normalize_overlay(overlay)))
@@ -574,6 +618,34 @@ def apply_patch(overlay: dict[str, Any], patch: Any) -> tuple[dict[str, Any], li
                     changed.append(f"pass.{field}")
             if not cur_p:
                 new.pop("pass", None)
+    if "models" in patch:
+        m_body = patch.get("models")
+        cur_m = new.setdefault("models", {})
+        if m_body is None:
+            if cur_m:
+                changed += [f"models.{f}" for f in cur_m]
+            new.pop("models", None)
+        elif not isinstance(m_body, dict):
+            raise SettingsError("models: expected an object")
+        else:
+            for field, v in m_body.items():
+                if field not in MODELS_FIELDS:
+                    raise SettingsError(f"models.{field}: unknown field ({' / '.join(MODELS_FIELDS)})")
+                if v is None:
+                    if field in cur_m:
+                        cur_m.pop(field)
+                        changed.append(f"models.{field}")
+                    continue
+                cleaned = _clean_model_list(v, f"models.{field}", MODELS_FIELDS[field])
+                if not cleaned:
+                    if field in cur_m:
+                        cur_m.pop(field)
+                        changed.append(f"models.{field}")
+                elif cur_m.get(field) != cleaned:
+                    cur_m[field] = cleaned
+                    changed.append(f"models.{field}")
+            if not cur_m:
+                new.pop("models", None)
     return normalize_overlay(new, strict=True), changed
 
 
@@ -731,6 +803,7 @@ def describe(effective: Settings, env_only: Settings, overlay: dict[str, Any]) -
     env = env_file()
     from .pass_channel import describe_pass
 
+    o_models = overlay.get("models") or {}
     return {
         "path": str(settings_path()),
         "env_file": str(env) if env else None,
@@ -738,6 +811,10 @@ def describe(effective: Settings, env_only: Settings, overlay: dict[str, Any]) -
         "pass": describe_pass(effective, env_only, overlay),
         "tiers": tiers,
         "defaults": defaults,
+        "models": {
+            "favorites": list(o_models.get("favorites") or []),
+            "recent": list(o_models.get("recent") or []),
+        },
         **values,
     }
 

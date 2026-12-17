@@ -335,10 +335,14 @@ class VideoJobs:
 
     def route_ready(self, route: Optional[str]) -> bool:
         """Can a video of this route be sent now (the sandbox's stand-in answers
-        for every route; otherwise the route's key must be set and switched on)?"""
+        for every route; otherwise Pass covers it or the route's key is set)?"""
         if route is None:
             return False
         if self._sandbox():
+            return True
+        from ..config.pass_channel import is_pass_usable, pass_covers_provider, pass_state_for
+
+        if is_pass_usable(self.settings, "video") and pass_covers_provider(route, pass_state_for(self.settings), modality="video"):
             return True
         slot = {"openrouter": "openrouter", "google": "gemini"}.get(route)
         cfg = getattr(getattr(self.settings, "providers", None), slot, None) if slot else None

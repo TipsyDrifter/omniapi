@@ -1,34 +1,46 @@
-"""OmniAPI Pass — trial invite code & official cloud quota channel (1.5-M4).
+"""OmniAPI Pass — universal cloud quota gateway protocol (1.5-M4 → 1.6-M5).
 
 One single module owns the client side of the OmniAPI Pass protocol so the
-settings layer, text/image/video routing, model listings and REST API stay in
-lockstep:
+settings layer, all six media/text modalities, agent harness dispatch, model
+listings and REST API stay in lockstep:
 
 * **Wire protocol** (implemented by ``worker/``):
   - ``GET  {base}/status``           (``Authorization: Bearer <code>``)
-    -> ``{ok, status, label, budget_usd, spent_usd, remaining_usd,
-          modalities, allowed_models, default_models, expires_at}``
-  - ``POST {base}/chat/completions`` (OpenAI / OpenRouter compatible)
-  - ``POST {base}/images``           (OpenRouter image compatible)
-  - ``POST {base}/videos`` (+ status/content, only when ``video`` is in ``modalities``)
+    -> Manifest v2: ``{ok, manifest_version, status, label, budget_usd,
+       spent_usd, remaining_usd, modalities, providers, routes,
+       dispatch_harnesses, allowed_models, default_models, expires_at}``
+  - ``POST {base}/chat/completions`` (text — OpenAI-compatible + ``X-OmniAPI-Pass-Provider``)
+  - ``POST {base}/images``           (image generation)
+  - ``POST {base}/audio/speech``     (speech TTS)
+  - ``POST {base}/audio/transcriptions`` (audio transcription STT)
+  - ``POST {base}/music``            (music generation)
+  - ``POST {base}/videos`` (+ status/content, video generation)
+  - ``{base}/anthropic`` / ``{base}`` / ``{base}/gemini`` (harness dispatch gateways)
   - Responses carry ``X-OmniAPI-Pass-Remaining`` and ``X-OmniAPI-Pass-Spent``
     headers so the client updates its cached balance on every call without an
     extra round trip. HTTP 402 with ``code: "pass_exhausted"`` marks the pass
     exhausted immediately and lets callers fall back to BYOK.
 
-* **Routing priority** (user decision):
+* **Routing priority** (D87, D92):
   Pass first when active (code set, enabled, not exhausted/expired/revoked and
-  modality permitted), automatic seamless fallback to personal BYOK keys when
-  exhausted, paused, or when a requested model is outside Pass scope.
+  modality/provider permitted by cloud manifest), automatic seamless fallback to
+  personal BYOK keys when exhausted, paused, or when a requested model is outside
+  Pass scope. Decoupled from OpenRouter: the cloud manifest declares which
+  upstream providers (direct vendors and/or aggregators) and modalities are
+  covered so new tiers unlock without shipping a new desktop build.
 
 * **Offline sandbox** (``OMNIAPI_OFFLINE=1``):
   Never opens a network connection. Deterministic sandbox codes allow full
   end-to-end testing (including balance deduction and exhaustion handoff) with
   zero real API spend:
-  - ``OMNI-BAD-*``   -> invalid code
-  - ``OMNI-ZERO-*``  -> exhausted ($0.00 / $2.00)
-  - ``OMNI-LOW-*``   -> low balance ($0.0015 left; one text turn exhausts it)
-  - ``OMNI-VIDEO-*`` -> active ($5.00, text + image + video unlocked)
+  - ``OMNI-BAD-*``      -> invalid code
+  - ``OMNI-EXPIRED-*``  -> expired code
+  - ``OMNI-ZERO-*``     -> exhausted ($0.00 / $2.00)
+  - ``OMNI-LOW-*``      -> low balance ($0.0015 left; one text turn exhausts it)
+  - ``OMNI-VIDEO-*``    -> active ($5.00, text + image + video unlocked)
+  - ``OMNI-AUDIO-*``    -> active ($5.00, text + image + speech + transcription + music)
+  - ``OMNI-DISPATCH-*`` -> active ($5.00, text + image + dispatch, all providers)
+  - ``OMNI-PRO-*`` / ``OMNI-FULL-*`` -> active ($10.00, all 6 modalities + dispatch, all providers)
   - any other valid-shaped code -> active ($2.00, text + image)
 """
 
@@ -53,13 +65,54 @@ from .settings import DEFAULT_PASS_BASE_URL, Settings
 logger = logging.getLogger(__name__)
 
 PASS_PROVIDER_KEY = "omni_pass"
-PASS_MODALITIES = ("text", "image", "video")
+PASS_MANIFEST_VERSION = 2
+PASS_MODALITIES = ("text", "image", "speech", "transcription", "music", "video", "dispatch")
+PASS_MEDIA_MODALITIES = ("text", "image", "speech", "transcription", "music", "video")
 DEFAULT_PASS_MODALITIES = ("text", "image")
+DEFAULT_PASS_PROVIDERS = ("openrouter",)
+PASS_DISPATCH_HARNESSES = ("claude", "codex", "gemini", "qwen", "kimi", "vibe", "grok")
+DEFAULT_PASS_ROUTES: dict[str, str] = {
+    "text": "/chat/completions",
+    "image": "/images",
+    "speech": "/audio/speech",
+    "transcription": "/audio/transcriptions",
+    "music": "/music",
+    "video": "/videos",
+    "dispatch_anthropic": "/anthropic",
+    "dispatch_openai": "",
+    "dispatch_gemini": "/gemini",
+}
 DEFAULT_PASS_MODELS: dict[str, str] = {
     "cheap": "deepseek/deepseek-chat",
     "standard": "google/gemini-2.5-flash",
     "strong": "anthropic/claude-sonnet-4.5",
     "image": "black-forest-labs/flux-2-pro",
+    "speech": "gpt-4o-mini-tts",
+    "transcription": "gpt-transcribe",
+    "music": "music_v1",
+}
+
+# Vendor prefix mapping when bridging a direct-vendor model id through an OpenRouter upstream
+_OPENROUTER_VENDOR_PREFIX: dict[str, str] = {
+    "anthropic": "anthropic",
+    "openai": "openai",
+    "google": "google",
+    "deepseek": "deepseek",
+    "xai": "x-ai",
+    "qwen": "qwen",
+    "mistral": "mistralai",
+    "moonshot": "moonshotai",
+    "minimax": "minimax",
+    "zai": "z-ai",
+}
+
+# Default upstream provider inferred for a direct-vendor modality when cloud unlocks
+# the modality without listing specific vendor keys yet (e.g. legacy/minimal ticket).
+_MODALITY_DEFAULT_PROVIDERS: dict[str, tuple[str, ...]] = {
+    "speech": ("openai", "elevenlabs", "google"),
+    "transcription": ("openai",),
+    "music": ("elevenlabs", "kie", "google"),
+    "video": ("openrouter", "google"),
 }
 
 MIN_CODE_LEN = 6
@@ -212,9 +265,27 @@ def _normalize_state(raw: Mapping[str, Any]) -> dict[str, Any]:
         spent = max(0.0, round(budget - remaining, 6))
     mods_raw = raw.get("modalities")
     if isinstance(mods_raw, (list, tuple)):
-        mods = [m for m in mods_raw if m in PASS_MODALITIES]
+        mods = [str(m).strip() for m in mods_raw if str(m).strip() in PASS_MODALITIES]
     else:
         mods = list(DEFAULT_PASS_MODALITIES)
+    provs_raw = raw.get("providers")
+    if isinstance(provs_raw, (list, tuple)):
+        providers = [str(p).strip().lower() for p in provs_raw if str(p).strip()]
+    else:
+        providers = list(DEFAULT_PASS_PROVIDERS)
+    if not providers:
+        providers = list(DEFAULT_PASS_PROVIDERS)
+    routes_raw = raw.get("routes")
+    routes = dict(DEFAULT_PASS_ROUTES)
+    if isinstance(routes_raw, dict):
+        for k, v in routes_raw.items():
+            if isinstance(k, str) and isinstance(v, str):
+                routes[k.strip()] = v.strip()
+    harnesses_raw = raw.get("dispatch_harnesses")
+    if isinstance(harnesses_raw, (list, tuple)):
+        dispatch_harnesses = [str(h).strip().lower() for h in harnesses_raw if str(h).strip().lower() in PASS_DISPATCH_HARNESSES]
+    else:
+        dispatch_harnesses = []
     allowed_raw = raw.get("allowed_models")
     allowed = [str(m).strip() for m in allowed_raw if str(m).strip()] if isinstance(allowed_raw, (list, tuple)) else []
     defaults_raw = raw.get("default_models")
@@ -226,14 +297,23 @@ def _normalize_state(raw: Mapping[str, Any]) -> dict[str, Any]:
     status = str(raw.get("status") or ("exhausted" if (remaining is not None and remaining <= 0) else "active"))
     if status == "active" and remaining is not None and remaining <= 0:
         status = "exhausted"
+    mver = raw.get("manifest_version")
+    try:
+        manifest_version = int(mver) if mver is not None else PASS_MANIFEST_VERSION
+    except (TypeError, ValueError):
+        manifest_version = PASS_MANIFEST_VERSION
     return {
         "ok": bool(raw.get("ok", status not in ("invalid", "error"))),
+        "manifest_version": manifest_version,
         "status": status,
         "label": str(raw.get("label") or "朋友試玩券"),
         "budget_usd": budget,
         "spent_usd": spent,
         "remaining_usd": remaining,
         "modalities": mods or list(DEFAULT_PASS_MODALITIES),
+        "providers": providers,
+        "routes": routes,
+        "dispatch_harnesses": dispatch_harnesses,
         "allowed_models": allowed,
         "default_models": defaults,
         "expires_at": raw.get("expires_at"),
@@ -314,15 +394,73 @@ def _sandbox_initial(code: str) -> dict[str, Any]:
             "simulated": True,
             "checked_at": time.time(),
         }
+    if upper.startswith("OMNI-PRO") or upper.startswith("OMNI-FULL"):
+        return {
+            "ok": True,
+            "manifest_version": PASS_MANIFEST_VERSION,
+            "status": "active",
+            "label": "全通路方案（全模態＋派工）",
+            "budget_usd": 10.0,
+            "spent_usd": 0.0,
+            "remaining_usd": 10.0,
+            "modalities": list(PASS_MODALITIES),
+            "providers": ["*"],
+            "dispatch_harnesses": list(PASS_DISPATCH_HARNESSES),
+            "allowed_models": [],
+            "default_models": dict(DEFAULT_PASS_MODELS),
+            "expires_at": "2027-01-31T23:59:59Z",
+            "message": "離線沙盒模擬：已開通全六大模態、原廠直連與 Agent 派工",
+            "simulated": True,
+            "checked_at": time.time(),
+        }
+    if upper.startswith("OMNI-AUDIO"):
+        return {
+            "ok": True,
+            "manifest_version": PASS_MANIFEST_VERSION,
+            "status": "active",
+            "label": "影音創作券（文字＋生圖＋語音＋轉錄＋音樂）",
+            "budget_usd": 5.0,
+            "spent_usd": 0.0,
+            "remaining_usd": 5.0,
+            "modalities": ["text", "image", "speech", "transcription", "music"],
+            "providers": ["openrouter", "openai", "elevenlabs", "kie", "google"],
+            "allowed_models": [],
+            "default_models": dict(DEFAULT_PASS_MODELS),
+            "expires_at": "2027-01-31T23:59:59Z",
+            "message": "離線沙盒模擬：已開通文字、生圖、語音、轉錄與音樂",
+            "simulated": True,
+            "checked_at": time.time(),
+        }
+    if upper.startswith("OMNI-DISPATCH"):
+        return {
+            "ok": True,
+            "manifest_version": PASS_MANIFEST_VERSION,
+            "status": "active",
+            "label": "Agent 派工測試券",
+            "budget_usd": 5.0,
+            "spent_usd": 0.0,
+            "remaining_usd": 5.0,
+            "modalities": ["text", "image", "dispatch"],
+            "providers": ["*"],
+            "dispatch_harnesses": list(PASS_DISPATCH_HARNESSES),
+            "allowed_models": [],
+            "default_models": dict(DEFAULT_PASS_MODELS),
+            "expires_at": "2027-01-31T23:59:59Z",
+            "message": "離線沙盒模擬：已開通文字、生圖與 Agent 派工",
+            "simulated": True,
+            "checked_at": time.time(),
+        }
     if "VIDEO" in upper:
         return {
             "ok": True,
+            "manifest_version": PASS_MANIFEST_VERSION,
             "status": "active",
             "label": "朋友試玩券（含短片解鎖）",
             "budget_usd": 5.0,
             "spent_usd": 0.0,
             "remaining_usd": 5.0,
             "modalities": ["text", "image", "video"],
+            "providers": ["openrouter"],
             "allowed_models": [],
             "default_models": dict(DEFAULT_PASS_MODELS),
             "expires_at": "2027-01-31T23:59:59Z",
@@ -332,12 +470,14 @@ def _sandbox_initial(code: str) -> dict[str, Any]:
         }
     return {
         "ok": True,
+        "manifest_version": PASS_MANIFEST_VERSION,
         "status": "active",
         "label": "朋友試玩券（Beta 首波）",
         "budget_usd": 2.0,
         "spent_usd": 0.0,
         "remaining_usd": 2.0,
         "modalities": ["text", "image"],
+        "providers": ["openrouter"],
         "allowed_models": [],
         "default_models": dict(DEFAULT_PASS_MODELS),
         "expires_at": "2027-01-31T23:59:59Z",
@@ -581,17 +721,102 @@ def _model_allowed(model_id: str, state: Optional[dict[str, Any]]) -> bool:
     allowed = (state or {}).get("allowed_models") or []
     if not allowed:
         return True
-    return model_id in allowed
+    if model_id in allowed:
+        return True
+    # Also accept a match by canonical id (e.g. direct id vs vendor/id in allowed_models)
+    from ..catalog.catalog import canonical_model_id
+
+    target = canonical_model_id(model_id)
+    return any(canonical_model_id(a) == target for a in allowed)
 
 
-def resolve_pass_text_model(requested: Optional[str], settings: Any) -> Optional[str]:
-    """Map ``requested`` (None / tier / direct id / OpenRouter id) to an
-    OpenRouter-shaped model id that OmniAPI Pass can serve, or ``None`` if the
-    request should go straight to BYOK."""
+def pass_providers(state: Optional[dict[str, Any]]) -> list[str]:
+    provs = (state or {}).get("providers")
+    if isinstance(provs, (list, tuple)) and provs:
+        return [str(p).strip().lower() for p in provs if str(p).strip()]
+    return list(DEFAULT_PASS_PROVIDERS)
+
+
+def pass_covers_provider(provider: Optional[str], state: Optional[dict[str, Any]], *, modality: Optional[str] = None) -> bool:
+    """True when the Pass cloud manifest covers ``provider`` (directly or via wildcard ``*``)."""
+    provs = pass_providers(state)
+    if "*" in provs or "all" in provs:
+        return True
+    p = (provider or "").strip().lower()
+    if p and p in provs:
+        return True
+    # When a ticket explicitly unlocks speech / transcription / music without enumerating
+    # vendor names yet (still carrying default ["openrouter"]), allow the modality's standard vendors.
+    if modality in _MODALITY_DEFAULT_PROVIDERS and provs == list(DEFAULT_PASS_PROVIDERS):
+        return p in _MODALITY_DEFAULT_PROVIDERS[modality]
+    return False
+
+
+def pass_route_url(settings: Any, route_key: str) -> str:
+    """Resolve the full gateway URL for ``route_key`` using the Pass base_url and manifest routes."""
+    cfg = pass_config(settings)
+    base = (getattr(cfg, "base_url", None) or DEFAULT_PASS_BASE_URL).rstrip("/")
+    state = pass_state_for(settings) or {}
+    routes = state.get("routes") if isinstance(state.get("routes"), dict) else {}
+    sub = routes.get(route_key)
+    if sub is None:
+        sub = DEFAULT_PASS_ROUTES.get(route_key, "")
+    sub = str(sub).strip()
+    if sub.startswith(("http://", "https://")):
+        return sub.rstrip("/")
+    if not sub:
+        return base
+    return f"{base}/{sub.lstrip('/')}"
+
+
+def _openrouter_twin_for(model_id: str, modality: str, provider_hint: Optional[str], state: Optional[dict[str, Any]]) -> Optional[str]:
+    """Find an OpenRouter-namespaced model id equivalent to a direct-vendor model id."""
+    from ..catalog import catalog
+    from ..catalog.catalog import canonical_model_id
+
+    target_canon = canonical_model_id(model_id)
+    for entry in catalog.models(modality=modality, provider="openrouter", include_snapshots=True):
+        if canonical_model_id(entry.id) == target_canon and _model_allowed(entry.id, state):
+            return entry.id
+    # Fallback: check Pass default models sharing the same canonical id
+    defaults = (state or {}).get("default_models") or DEFAULT_PASS_MODELS
+    for cand in defaults.values():
+        if isinstance(cand, str) and "/" in cand and canonical_model_id(cand) == target_canon and _model_allowed(cand, state):
+            return cand
+    # Last resort for text/image when OpenRouter discovery hasn't populated the full list yet:
+    # synthesize vendor/model for known direct vendors if no strict allowed_models list rejects it.
+    if modality == "text" and provider_hint and provider_hint in _OPENROUTER_VENDOR_PREFIX:
+        guess = f"{_OPENROUTER_VENDOR_PREFIX[provider_hint]}/{model_id}"
+        if _model_allowed(guess, state):
+            # Only synthesize if OpenRouter catalog has NOT been populated with live entries,
+            # or if the guessed id is explicitly in allowed_models.
+            or_ids = catalog.ids(provider="openrouter", modality="text", include_snapshots=True)
+            allowed = (state or {}).get("allowed_models") or []
+            if len(or_ids) <= 1 or guess in or_ids or guess in allowed:
+                return guess
+    return None
+
+
+def resolve_pass_text_route(
+    requested: Optional[str],
+    settings: Any,
+    *,
+    provider_hint: Optional[str] = None,
+) -> Optional[tuple[str, str]]:
+    """Map a text request to ``(upstream_model_id, upstream_provider)`` for OmniAPI Pass,
+    or ``None`` if Pass cannot serve it (caller falls back to BYOK).
+
+    Decoupled from OpenRouter (D92):
+    - If the Pass manifest covers the model's direct vendor (e.g. ``providers: ["*"]``
+      or ``["anthropic", ...]``), keep the direct vendor model id and pass
+      ``upstream_provider`` via ``X-OmniAPI-Pass-Provider``.
+    - Otherwise, if the Pass manifest covers ``openrouter``, bridge direct-vendor
+      catalog selections to their OpenRouter twin so Pass-only users never hit
+      spurious "missing vendor key" errors when clicking a direct-vendor row.
+    """
     if not is_pass_usable(settings, "text"):
         return None
     from ..catalog import catalog
-    from ..catalog.catalog import canonical_model_id
 
     state = pass_state_for(settings)
     defaults = (state or {}).get("default_models") or DEFAULT_PASS_MODELS
@@ -604,55 +829,249 @@ def resolve_pass_text_model(requested: Optional[str], settings: Any) -> Optional
         def_chat = default_model(settings, "chat") or "cheap"
         if def_chat in tiers:
             cand = defaults.get(def_chat) or DEFAULT_PASS_MODELS[def_chat]
-            return cand if _model_allowed(cand, state) else None
+            if not _model_allowed(cand, state):
+                return None
+            prov = "openrouter" if "/" in cand else (catalog.provider_of(cand) or "openrouter")
+            return (cand, prov)
         requested = def_chat
 
     if requested in tiers:
         cand = defaults.get(requested) or DEFAULT_PASS_MODELS[requested]
-        return cand if _model_allowed(cand, state) else None
+        if not _model_allowed(cand, state):
+            return None
+        prov = "openrouter" if "/" in cand else (catalog.provider_of(cand) or "openrouter")
+        return (cand, prov)
 
     # 2) Already an OpenRouter-style namespaced id
     if "/" in requested:
-        return requested if _model_allowed(requested, state) else None
+        if pass_covers_provider("openrouter", state, modality="text") and _model_allowed(requested, state):
+            return (requested, "openrouter")
+        return None
 
-    # 3) Direct vendor model id -> look for an OpenRouter twin with the same canonical id
-    target_canon = canonical_model_id(requested)
-    for entry in catalog.models(modality="text", provider="openrouter", include_snapshots=True):
-        if canonical_model_id(entry.id) == target_canon and _model_allowed(entry.id, state):
-            return entry.id
+    # 3) Direct vendor model id
+    direct_provider = (provider_hint or catalog.provider_of(requested) or "").strip().lower()
+    if direct_provider and pass_covers_provider(direct_provider, state, modality="text") and _model_allowed(requested, state):
+        return (requested, direct_provider)
 
-    # 4) Check if any default pass model shares the same canonical id
-    for cand in defaults.values():
-        if "/" in cand and canonical_model_id(cand) == target_canon and _model_allowed(cand, state):
-            return cand
+    # 4) Bridge direct vendor id to OpenRouter twin when Pass routes via OpenRouter
+    if pass_covers_provider("openrouter", state, modality="text"):
+        twin = _openrouter_twin_for(requested, "text", direct_provider or None, state)
+        if twin:
+            return (twin, "openrouter")
 
     return None
 
 
-def resolve_pass_image_model(requested: Optional[str], settings: Any) -> Optional[str]:
-    """Map an image model request to a Pass-callable OpenRouter image model id,
-    or ``None`` if Pass cannot serve it."""
+def resolve_pass_text_model(requested: Optional[str], settings: Any) -> Optional[str]:
+    """Backwards-compatible wrapper returning only the upstream text model id."""
+    route = resolve_pass_text_route(requested, settings)
+    return route[0] if route else None
+
+
+def resolve_pass_image_route(
+    requested: Optional[str],
+    settings: Any,
+    *,
+    provider_hint: Optional[str] = None,
+) -> Optional[tuple[str, str]]:
+    """Map an image request to ``(upstream_model_id, upstream_provider)`` for OmniAPI Pass."""
     if not is_pass_usable(settings, "image"):
         return None
+    from ..catalog import catalog
+
     state = pass_state_for(settings)
     defaults = (state or {}).get("default_models") or DEFAULT_PASS_MODELS
     default_img = defaults.get("image") or DEFAULT_PASS_MODELS["image"]
 
     if not requested:
-        return default_img if _model_allowed(default_img, state) else None
+        if not _model_allowed(default_img, state):
+            return None
+        prov = "openrouter" if "/" in default_img else (catalog.provider_of(default_img, modality="image") or "openrouter")
+        return (default_img, prov)
+
     if "/" in requested:
-        return requested if _model_allowed(requested, state) else None
+        if pass_covers_provider("openrouter", state, modality="image") and _model_allowed(requested, state):
+            return (requested, "openrouter")
+        return None
+
+    direct_provider = (provider_hint or catalog.provider_of(requested, modality="image") or "").strip().lower()
+    if direct_provider and pass_covers_provider(direct_provider, state, modality="image") and _model_allowed(requested, state):
+        return (requested, direct_provider)
+
+    if pass_covers_provider("openrouter", state, modality="image"):
+        twin = _openrouter_twin_for(requested, "image", direct_provider or None, state)
+        if twin:
+            return (twin, "openrouter")
+
     return None
+
+
+def resolve_pass_image_model(requested: Optional[str], settings: Any) -> Optional[str]:
+    """Backwards-compatible wrapper returning only the upstream image model id."""
+    route = resolve_pass_image_route(requested, settings)
+    return route[0] if route else None
+
+
+def _resolve_pass_direct_modality(
+    modality: str,
+    requested: Optional[str],
+    settings: Any,
+    *,
+    provider_hint: Optional[str] = None,
+) -> Optional[tuple[str, str]]:
+    """Resolve ``speech``, ``transcription``, ``music``, or ``video`` against Pass manifest."""
+    if not is_pass_usable(settings, modality):
+        return None
+    from ..catalog import catalog
+
+    state = pass_state_for(settings)
+    defaults = (state or {}).get("default_models") or DEFAULT_PASS_MODELS
+
+    target = requested or defaults.get(modality) or DEFAULT_PASS_MODELS.get(modality)
+    if not target:
+        return None
+
+    if "/" in target:
+        if pass_covers_provider("openrouter", state, modality=modality) and _model_allowed(target, state):
+            return (target, "openrouter")
+        return None
+
+    entry = catalog.get(target)
+    direct_provider = (
+        provider_hint
+        or (entry.video_route if (entry and modality == "video" and entry.video_route) else None)
+        or (entry.provider if entry else None)
+        or catalog.provider_of(target, modality=modality)
+        or ""
+    ).strip().lower()
+    if not direct_provider:
+        # Unknown model id: allow if wildcard providers or modality default
+        if pass_covers_provider("*", state, modality=modality) and _model_allowed(target, state):
+            return (target, "omni_pass")
+        return None
+    if pass_covers_provider(direct_provider, state, modality=modality) and _model_allowed(target, state):
+        return (target, direct_provider)
+    return None
+
+
+def resolve_pass_speech_route(requested: Optional[str], settings: Any, *, provider_hint: Optional[str] = None) -> Optional[tuple[str, str]]:
+    return _resolve_pass_direct_modality("speech", requested, settings, provider_hint=provider_hint)
+
+
+def resolve_pass_transcription_route(requested: Optional[str], settings: Any, *, provider_hint: Optional[str] = None) -> Optional[tuple[str, str]]:
+    return _resolve_pass_direct_modality("transcription", requested, settings, provider_hint=provider_hint)
+
+
+def resolve_pass_music_route(requested: Optional[str], settings: Any, *, provider_hint: Optional[str] = None) -> Optional[tuple[str, str]]:
+    return _resolve_pass_direct_modality("music", requested, settings, provider_hint=provider_hint)
+
+
+def resolve_pass_video_route(requested: Optional[str], settings: Any, *, provider_hint: Optional[str] = None) -> Optional[tuple[str, str]]:
+    return _resolve_pass_direct_modality("video", requested, settings, provider_hint=provider_hint)
+
+
+def pass_model_callable(entry: Any, settings: Any) -> bool:
+    """Single source of truth for whether a catalog entry (ModelEntry or dict) can be called via Pass."""
+    if isinstance(entry, dict):
+        mid = str(entry.get("id") or "").strip()
+        mod = str(entry.get("modality") or "text").strip()
+        prov = str(entry.get("video_route") or entry.get("provider") or "").strip() or None
+        online = entry.get("online")
+        implemented = entry.get("implemented", True)
+        status = entry.get("status")
+    else:
+        mid = str(getattr(entry, "id", "") or "").strip()
+        mod = str(getattr(entry, "modality", "text") or "text").strip()
+        prov = str(getattr(entry, "video_route", None) or getattr(entry, "provider", "") or "").strip() or None
+        online = getattr(entry, "online", True)
+        implemented = getattr(entry, "implemented", True)
+        status = getattr(entry, "status", "current")
+
+    if not mid or online is False or status == "retired":
+        return False
+    if mod in ("image", "video") and implemented is False:
+        return False
+    if not is_pass_usable(settings, mod):
+        return False
+    if mod == "text":
+        return resolve_pass_text_route(mid, settings, provider_hint=prov) is not None
+    if mod == "image":
+        return resolve_pass_image_route(mid, settings, provider_hint=prov) is not None
+    if mod == "speech":
+        return resolve_pass_speech_route(mid, settings, provider_hint=prov) is not None
+    if mod == "transcription":
+        return resolve_pass_transcription_route(mid, settings, provider_hint=prov) is not None
+    if mod == "music":
+        return resolve_pass_music_route(mid, settings, provider_hint=prov) is not None
+    if mod == "video":
+        return resolve_pass_video_route(mid, settings, provider_hint=prov) is not None
+    return False
+
+
+def is_pass_dispatch_usable(settings: Any, harness: Optional[str] = None) -> bool:
+    """True when Pass permits agent harness dispatch (and ``harness`` if given)."""
+    if not is_pass_usable(settings, "dispatch"):
+        return False
+    if not harness:
+        return True
+    h = harness.strip().lower()
+    if h not in PASS_DISPATCH_HARNESSES:
+        return False
+    state = pass_state_for(settings) or {}
+    allowed_h = state.get("dispatch_harnesses") or []
+    return not allowed_h or h in allowed_h
+
+
+def resolve_pass_dispatch(
+    harness: str,
+    provider: str,
+    model: str,
+    settings: Any,
+) -> Optional[dict[str, Any]]:
+    """Compute Pass gateway injection info for an official CLI harness run, or ``None`` if not permitted.
+
+    Never returns the raw invite code (adapters read ``settings.omni_pass.code`` directly
+    at process-spawn time so credentials never touch ``RunSpec`` / SQLite).
+    """
+    h = (harness or "").strip().lower()
+    if not is_pass_dispatch_usable(settings, h):
+        return None
+    state = pass_state_for(settings)
+    if not _model_allowed(model, state):
+        return None
+    p = (provider or "").strip().lower()
+    # Direct vendor coverage or OpenRouter gateway coverage (for Claude Code / OpenAI-compatible CLIs)
+    covered = pass_covers_provider(p, state, modality="dispatch") or (
+        h == "claude" and pass_covers_provider("openrouter", state, modality="dispatch")
+    )
+    if not covered:
+        return None
+    route_key = (
+        "dispatch_anthropic"
+        if h == "claude"
+        else "dispatch_gemini"
+        if h == "gemini"
+        else "dispatch_openai"
+    )
+    return {
+        "harness": h,
+        "provider": p,
+        "model": model,
+        "route_key": route_key,
+        "base_url": pass_route_url(settings, route_key),
+    }
 
 
 def pass_synthetic_models(settings: Any) -> dict[str, list[dict[str, Any]]]:
     """Minimal catalog entries for Pass default models so a brand-new user with
-    zero BYOK keys still sees callable text and image models in the UI."""
-    if not is_pass_usable(settings, "text") and not is_pass_usable(settings, "image"):
-        return {"text": [], "image": []}
+    zero BYOK keys still sees callable models in the UI even before live refresh."""
+    out: dict[str, list[dict[str, Any]]] = {m: [] for m in PASS_MEDIA_MODALITIES}
+    if not any(is_pass_usable(settings, m) for m in PASS_MEDIA_MODALITIES):
+        return out
+    from ..catalog.catalog import canonical_model_id, clean_model_name
+
     state = pass_state_for(settings)
     defaults = (state or {}).get("default_models") or DEFAULT_PASS_MODELS
-    out: dict[str, list[dict[str, Any]]] = {"text": [], "image": []}
     if is_pass_usable(settings, "text"):
         seen: set[str] = set()
         for tier, label in (("cheap", "體驗輕快"), ("standard", "體驗均衡"), ("strong", "體驗進階")):
@@ -662,9 +1081,10 @@ def pass_synthetic_models(settings: Any) -> dict[str, list[dict[str, Any]]]:
             seen.add(mid)
             out["text"].append({
                 "id": mid,
-                "provider": "openrouter",
+                "canonical_id": canonical_model_id(mid),
+                "provider": "openrouter" if "/" in mid else "omni_pass",
                 "modality": "text",
-                "name": f"{mid.split('/')[-1]}",
+                "name": clean_model_name(None, mid),
                 "status": "current",
                 "online": True,
                 "via_pass": True,
@@ -677,13 +1097,14 @@ def pass_synthetic_models(settings: Any) -> dict[str, list[dict[str, Any]]]:
         img_id = defaults.get("image") or DEFAULT_PASS_MODELS["image"]
         out["image"].append({
             "id": img_id,
-            "provider": "openrouter",
+            "canonical_id": canonical_model_id(img_id),
+            "provider": "openrouter" if "/" in img_id else "omni_pass",
             "modality": "image",
-            "name": img_id.split("/")[-1],
+            "name": clean_model_name(None, img_id),
             "status": "current",
             "online": True,
             "implemented": True,
-            "via_openrouter_image": True,
+            "via_openrouter_image": "/" in img_id,
             "via_pass": True,
             "note": "OmniAPI Pass 體驗生圖推薦",
             "image_params": {
@@ -729,9 +1150,7 @@ def describe_pass(effective: Settings, env_only: Settings, overlay: dict[str, An
         url_source = "default"
 
     state = pass_state_for(effective) if code else None
-    usable_text = is_pass_usable(effective, "text")
-    usable_image = is_pass_usable(effective, "image")
-    usable_video = is_pass_usable(effective, "video")
+    usable = {mod: is_pass_usable(effective, mod) for mod in PASS_MODALITIES}
 
     # Derived high-level UI status: unconfigured | active | low | exhausted | paused | invalid | expired
     if not code:
@@ -748,17 +1167,13 @@ def describe_pass(effective: Settings, env_only: Settings, overlay: dict[str, An
     return {
         "configured": bool(code),
         "enabled": enabled,
-        "active": bool(usable_text or usable_image or usable_video),
+        "active": any(usable.values()),
         "ui_status": ui_status,
         "code": {**mask_code(code), "source": code_source if (code or code_source == "settings") else None},
         "base_url": base_url,
         "base_url_source": url_source,
         "default_base_url": DEFAULT_PASS_BASE_URL,
         "state": state,
-        "usable": {
-            "text": usable_text,
-            "image": usable_image,
-            "video": usable_video,
-        },
+        "usable": usable,
         "low_quota": is_low_quota(state),
     }

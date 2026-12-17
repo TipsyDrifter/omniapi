@@ -11,7 +11,11 @@ import logging
 from pathlib import Path
 from typing import Any, Optional
 
-from ..capabilities.transcription import OpenAIWhisperProvider, TranscriptionProvider
+from ..capabilities.transcription import (
+    OmniPassTranscriptionProvider,
+    OpenAIWhisperProvider,
+    TranscriptionProvider,
+)
 from ..catalog import catalog
 from ..config.settings import Settings
 from ..modalities import TRANSCRIBE_INPUT_EXTS
@@ -31,6 +35,7 @@ class TranscriptionTool:
     def __init__(self, settings: Settings):
         self.settings = settings
         self._provider: Optional[TranscriptionProvider] = None
+        self._pass_provider: Optional[OmniPassTranscriptionProvider] = None
         self._init_provider()
 
     def _init_provider(self) -> None:
@@ -51,6 +56,31 @@ class TranscriptionTool:
                 logger.info("OpenAI Whisper transcription provider initialized")
             except Exception as e:
                 logger.error(f"Failed to initialize transcription provider: {e}")
+
+        pass_cfg = getattr(self.settings, "omni_pass", None)
+        if pass_cfg and getattr(pass_cfg, "enabled", False) and getattr(pass_cfg, "code", ""):
+            try:
+                self._pass_provider = OmniPassTranscriptionProvider(
+                    ProviderConfig(
+                        api_key=pass_cfg.code,
+                        base_url=pass_cfg.base_url,
+                        timeout=pass_cfg.timeout,
+                        max_retries=pass_cfg.max_retries,
+                        enabled=pass_cfg.enabled,
+                    ),
+                    settings=self.settings,
+                )
+                logger.info("OmniAPI Pass transcription channel initialized")
+            except Exception as e:
+                logger.error(f"Failed to initialize OmniAPI Pass transcription channel: {e}")
+
+    def available_models(self) -> list[str]:
+        out: set[str] = set()
+        if self._provider is not None:
+            out |= self._provider.get_supported_models()
+        if self._pass_provider is not None:
+            out |= self._pass_provider.get_supported_models()
+        return sorted(out)
 
     def _default_model(self) -> str:
         """The configured transcription default when the provider takes it,
@@ -119,35 +149,91 @@ class TranscriptionTool:
         documented for whisper-1 only; speaker labels need
         model='gpt-4o-transcribe-diarize' with response_format='diarized_json'.
         """
-        if not self._provider:
-            raise RuntimeError(
-                "No transcription provider is configured. Set "
-                "PROVIDERS__OPENAI__API_KEY (and PROVIDERS__OPENAI__ENABLED=true)."
-            )
+        from ..config.pass_channel import PassExhaustedError, publish_pass_event, resolve_pass_transcription_route
 
         audio_bytes, filename = self._load_audio(audio_path, audio_data)
-        target_model = model or self._default_model()
-
-        result = await self._provider.transcribe(
-            target_model,
-            audio_bytes,
-            filename,
-            language=language,
-            prompt=prompt,
-            response_format=response_format,
-            temperature=temperature,
-            timestamp_granularities=timestamp_granularities,
-            chunking_strategy=chunking_strategy,
-            include=include,
-            known_speaker_names=known_speaker_names,
-            known_speaker_references=known_speaker_references,
+        pass_route = (
+            resolve_pass_transcription_route(model, self.settings)
+            if self._pass_provider is not None
+            else None
         )
+        using_pass = bool(pass_route and self._pass_provider is not None)
+        pass_fallback = False
+
+        if using_pass and self._pass_provider is not None and pass_route is not None:
+            target_model, pass_upstream = pass_route
+            active_provider: TranscriptionProvider = self._pass_provider
+            try:
+                result = await self._pass_provider.transcribe(
+                    target_model,
+                    audio_bytes,
+                    filename,
+                    language=language,
+                    prompt=prompt,
+                    response_format=response_format,
+                    temperature=temperature,
+                    timestamp_granularities=timestamp_granularities,
+                    chunking_strategy=chunking_strategy,
+                    include=include,
+                    known_speaker_names=known_speaker_names,
+                    known_speaker_references=known_speaker_references,
+                    _pass_provider=pass_upstream,
+                )
+            except PassExhaustedError:
+                if self._provider is None:
+                    raise
+                active_provider = self._provider
+                target_model = model or self._default_model()
+                using_pass = False
+                pass_fallback = True
+                publish_pass_event(
+                    self.settings,
+                    "pass.fallback",
+                    {"modality": "transcription", "provider": active_provider.name, "model": target_model},
+                )
+                result = await active_provider.transcribe(
+                    target_model,
+                    audio_bytes,
+                    filename,
+                    language=language,
+                    prompt=prompt,
+                    response_format=response_format,
+                    temperature=temperature,
+                    timestamp_granularities=timestamp_granularities,
+                    chunking_strategy=chunking_strategy,
+                    include=include,
+                    known_speaker_names=known_speaker_names,
+                    known_speaker_references=known_speaker_references,
+                )
+        else:
+            if not self._provider:
+                raise RuntimeError(
+                    "No transcription provider is configured. Set "
+                    "PROVIDERS__OPENAI__API_KEY (and PROVIDERS__OPENAI__ENABLED=true), "
+                    "or activate an OmniAPI Pass plan with transcription unlocked."
+                )
+            active_provider = self._provider
+            target_model = model or self._default_model()
+            result = await active_provider.transcribe(
+                target_model,
+                audio_bytes,
+                filename,
+                language=language,
+                prompt=prompt,
+                response_format=response_format,
+                temperature=temperature,
+                timestamp_granularities=timestamp_granularities,
+                chunking_strategy=chunking_strategy,
+                include=include,
+                known_speaker_names=known_speaker_names,
+                known_speaker_references=known_speaker_references,
+            )
 
         status = "current"
         shutdown = None
-        if hasattr(self._provider, "model_status"):
-            status = self._provider.model_status(target_model)
-            shutdown = getattr(self._provider, "MODEL_SHUTDOWN", {}).get(target_model)
+        if hasattr(active_provider, "model_status"):
+            status = active_provider.model_status(target_model)
+            shutdown = getattr(active_provider, "MODEL_SHUTDOWN", {}).get(target_model)
 
         # The vendor's reply names no cost; a per-minute model with a known length (only a verbose reply
         # carries it) has a bill that follows from it, recorded as an estimate. Otherwise no cost.
@@ -171,6 +257,8 @@ class TranscriptionTool:
             "logprobs": result.logprobs,
             "source_filename": filename,
             "metadata": result.metadata,
+            **({"via_pass": True} if using_pass else {}),
+            **({"pass_fallback": True} if pass_fallback else {}),
             **cost,
         }
 
@@ -178,3 +266,5 @@ class TranscriptionTool:
         """Close the provider's underlying client on shutdown."""
         if self._provider and hasattr(self._provider, "close"):
             await self._provider.close()
+        if self._pass_provider is not None:
+            await self._pass_provider.close()

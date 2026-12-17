@@ -1,9 +1,13 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { ModelPicker } from "@/components/dispatch";
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { ModelPicker, fmtPricing } from "@/components/dispatch";
+import { ChannelSwitch } from "@/components/ModelCard";
+import { canonicalKeyOf } from "@/components/ModelFilterBar";
 import { SendKeyCap, SendKeyOptions } from "@/components/SendKeyMenu";
 import { EFFORT_INFO, effortsOf } from "@/lib/catalog";
+import { cleanModelName, isNonInteractiveVariant } from "@/lib/modelDisplay";
 import { isSendKey, sendHint, useSendKey } from "@/lib/sendKey";
 import type { OutgoingAttachment } from "@/store/chat";
+import { recordRecentModel } from "@/store/settings";
 import ChatComposer from "./ChatComposer";
 import { capsOf } from "./files";
 import { resolveChatModel, toSel, useModels } from "./useModels";
@@ -59,10 +63,28 @@ export default function ChatDock(props: ChatDockProps) {
   const nogenTip = useId();
   const boxRef = useRef<HTMLDivElement>(null);
 
-  // 點到細列與展開區以外就收起來
+  // 計算當前已選模型的可用通道（≥2 家時在已選狀態旁提供快捷切換小籤）
+  const activeChannels = useMemo(() => {
+    const entry = r.entry;
+    if (!entry) return [];
+    const targetKey = canonicalKeyOf(entry);
+    const seen = new Set<string>();
+    const out = m.list
+      .filter((x) => !isNonInteractiveVariant(x.id) && canonicalKeyOf(x) === targetKey && x.online !== false && (Boolean(x.via_pass) || (m.data?.providers?.[x.provider]?.configured ?? true) !== false))
+      .sort((a, b) => (a.provider !== "openrouter" ? -1 : 1) - (b.provider !== "openrouter" ? -1 : 1))
+      .filter((x) => {
+        if (seen.has(x.provider)) return false;
+        seen.add(x.provider);
+        return true;
+      });
+    return out.length >= 2 ? out : [];
+  }, [r.entry, m.list, m.data]);
+
+  // 點到細列與展開區以外就收起來（不誤關 Portal 掛載的旁路通道選單）
   useEffect(() => {
     if (!pop) return;
     const onDown = (e: MouseEvent) => {
+      if ((e.target as HTMLElement | null)?.closest?.(".mc-chanpop")) return;
       if (boxRef.current && !boxRef.current.contains(e.target as Node)) setPop(null);
     };
     document.addEventListener("mousedown", onDown);
@@ -102,6 +124,7 @@ export default function ChatDock(props: ChatDockProps) {
               replay={false}
               resolved={{ id: r.id, entry: r.entry }}
               harnessMarks={false}
+              compact
             />
             <p className="cs-note">換了只影響下一則以後，不用先存；每則回覆都會標明是哪個模型答的。聊天可用所有文字模型，不受 harness 限制。</p>
           </div>
@@ -153,14 +176,36 @@ export default function ChatDock(props: ChatDockProps) {
           </div>
         ) : null}
         <div className="cs-strip">
-          <button type="button" className="cs-btn" aria-expanded={pop === "model"} onClick={() => toggle("model")} title="換模型">
+          <button type="button" className="cs-btn" aria-expanded={pop === "model"} onClick={() => toggle("model")} title={r.entry ? `${cleanModelName(r.entry.name, r.entry.id)}（${r.entry.id}）` : "換模型"}>
             <span className="cs-k">下一則用</span>
-            <span className="code">{model}</span>
-            {r.id && r.id !== model ? <span className="code">→ {r.id}</span> : null}
+            {r.entry ? (
+              <>
+                <span className="cs-mname">{cleanModelName(r.entry.name, r.entry.id)}</span>
+                {r.id && r.id !== model ? <span className="cs-tier-tag">{model}</span> : null}
+              </>
+            ) : (
+              <>
+                <span className="code">{model}</span>
+                {r.id && r.id !== model ? <span className="code">→ {r.id}</span> : null}
+              </>
+            )}
             <span className="cs-car" aria-hidden="true">
               {pop === "model" ? "▾" : "▴"}
             </span>
           </button>
+          {r.entry && activeChannels.length >= 2 ? (
+            <ChannelSwitch
+              channels={activeChannels}
+              current={r.entry}
+              providerLabels={m.data?.providers}
+              priceOf={(ch) => fmtPricing(ch.pricing)}
+              onPick={(ch) => {
+                void recordRecentModel(ch);
+                onModel(ch.id);
+              }}
+              compact
+            />
+          ) : null}
           {onEffort && efforts.length > 0 ? (
             <button type="button" className="cs-btn ce-btn" aria-expanded={pop === "effort"} aria-haspopup="dialog" onClick={() => toggle("effort")} title="切換推理思考強度">
               <span className="cs-k">思考</span>
@@ -211,7 +256,7 @@ export default function ChatDock(props: ChatDockProps) {
         blocked={blocked}
         autoFocus={autoFocus}
         caps={caps}
-        placeholder={`對 ${model} 說……（${sendHint(sendKey)}；可以貼上或拖進檔案）`}
+        placeholder={`對 ${r.entry ? cleanModelName(r.entry.name, r.entry.id) : model} 說……（${sendHint(sendKey)}；可以貼上或拖進檔案）`}
       />
     </div>
   );

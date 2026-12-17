@@ -51,7 +51,9 @@ class RunSpec:
     # filled by the registry
     resolved_model: Optional[str] = None
     provider: Optional[str] = None
-    endpoint: Optional[str] = None       # claude harness: anthropic | deepseek | minimax | moonshot | zai | openrouter
+    endpoint: Optional[str] = None       # claude harness: anthropic | deepseek | minimax | moonshot | zai | qwen | openrouter | omni_pass
+    via_pass: bool = False               # routed through OmniAPI Pass dispatch gateway (D92)
+    pass_base_url: Optional[str] = None  # gateway base URL (code stays in settings, never persisted here)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

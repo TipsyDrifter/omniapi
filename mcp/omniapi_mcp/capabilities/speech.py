@@ -637,3 +637,175 @@ class GeminiSpeechProvider(SpeechProvider):
     async def close(self) -> None:
         """google-genai owns its transport; nothing to release explicitly."""
         return None
+
+
+def _silent_wav(duration_ms: int = 250, sample_rate: int = 16000) -> bytes:
+    """Minimal valid PCM WAV payload for offline sandbox Pass audio testing."""
+    buf = io.BytesIO()
+    n_frames = max(1, int(sample_rate * duration_ms / 1000))
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sample_rate)
+        wf.writeframes(b"\x00\x00" * n_frames)
+    return buf.getvalue()
+
+
+class OmniPassSpeechProvider(SpeechProvider):
+    """Text-to-speech via OmniAPI Pass universal gateway (``POST /audio/speech``)."""
+
+    DEFAULT_MODEL = "gpt-4o-mini-tts"
+    DEFAULT_VOICE = "alloy"
+
+    def __init__(self, config: ProviderConfig, settings: Any = None):
+        super().__init__(config)
+        self.name = "omni_pass"
+        self._settings = settings
+        self._base_url = (config.base_url or "").rstrip("/")
+        self._client = httpx.AsyncClient(timeout=httpx.Timeout(config.timeout, connect=15.0))
+
+    def get_supported_models(self) -> set[str]:
+        from ..catalog import catalog
+        from ..config.pass_channel import DEFAULT_PASS_MODELS, is_pass_usable, pass_model_callable, pass_state_for
+
+        if not is_pass_usable(self._settings, "speech"):
+            return set()
+        out = {e.id for e in catalog.models(modality="speech") if pass_model_callable(e, self._settings)}
+        state = pass_state_for(self._settings) or {}
+        defs = state.get("default_models") or DEFAULT_PASS_MODELS
+        if defs.get("speech"):
+            out.add(defs["speech"])
+        return out
+
+    async def synthesize(
+        self,
+        text: str,
+        *,
+        voice: str | None = None,
+        model: str | None = None,
+        output_format: str = "mp3_44100_128",
+        **kwargs: Any,
+    ) -> SpeechResult:
+        from ..config.pass_channel import (
+            PassExhaustedError,
+            PassModalityBlockedError,
+            mark_exhausted,
+            pass_route_url,
+            publish_pass_event,
+            record_sandbox_spend,
+            resolve_pass_speech_route,
+            sync_quota_from_headers,
+        )
+        from ..devmode import offline
+
+        upstream_provider = kwargs.pop("_pass_provider", None)
+        target_model = model or self.DEFAULT_MODEL
+        if not upstream_provider and self._settings is not None:
+            r = resolve_pass_speech_route(target_model, self._settings)
+            if r:
+                target_model, upstream_provider = r
+
+        if offline():
+            cost = 0.0050
+            record_sandbox_spend(self.config.api_key, self._base_url, cost)
+            if self._settings is not None:
+                publish_pass_event(self._settings, "pass.updated")
+            return SpeechResult(
+                audio_data=_silent_wav(),
+                output_format="wav",
+                metadata={
+                    "provider": self.name,
+                    "via_pass": True,
+                    "simulated": True,
+                    "upstream_provider": upstream_provider or "openai",
+                    "model": target_model,
+                    "voice_id": voice or self.DEFAULT_VOICE,
+                    "cost_usd": cost,
+                },
+            )
+
+        body: dict[str, Any] = {
+            "model": target_model,
+            "input": text,
+            "voice": voice or self.DEFAULT_VOICE,
+            "response_format": (output_format or "mp3").split("_")[0].lower(),
+            **{k: v for k, v in kwargs.items() if v is not None},
+        }
+        headers = {
+            "Authorization": f"Bearer {self.config.api_key}",
+            "Content-Type": "application/json",
+            "X-Title": "OmniAPI",
+        }
+        if upstream_provider:
+            headers["X-OmniAPI-Pass-Provider"] = str(upstream_provider)
+        url = pass_route_url(self._settings, "speech") if self._settings is not None else f"{self._base_url}/audio/speech"
+
+        try:
+            resp = await self._client.post(url, json=body, headers=headers)
+        except httpx.TimeoutException as e:
+            raise ProviderError(
+                f"OmniAPI Pass timed out synthesizing speech with {target_model}: {e}",
+                provider_name=self.name,
+                error_code="TIMEOUT",
+                error_kind="timeout",
+            ) from e
+        except httpx.HTTPError as e:
+            raise ProviderError(
+                f"Could not connect to OmniAPI Pass speech endpoint: {type(e).__name__}: {e}",
+                provider_name=self.name,
+                error_code="CONNECTION",
+                error_kind="unavailable",
+            ) from e
+
+        updated = sync_quota_from_headers(self.config.api_key, self._base_url, resp.headers)
+        if resp.status_code == 402:
+            mark_exhausted(self.config.api_key, self._base_url)
+            if self._settings is not None:
+                publish_pass_event(self._settings, "pass.updated")
+            raise PassExhaustedError("這組試玩邀請碼的體驗額度已用完")
+        if updated is not None and self._settings is not None:
+            publish_pass_event(self._settings, "pass.updated")
+        if resp.status_code == 403:
+            try:
+                err = (resp.json() or {}).get("error") or {}
+                code = str(err.get("code") or "").lower() if isinstance(err, dict) else ""
+                if "modality" in code or "model_not_allowed" in code:
+                    raise PassModalityBlockedError("speech", str(err.get("message") or ""))
+            except PassModalityBlockedError:
+                raise
+            except ValueError:
+                pass
+        if resp.status_code >= 400:
+            raise ProviderError(
+                f"OmniAPI Pass speech failed (HTTP {resp.status_code}): {resp.text[:300]}",
+                provider_name=self.name,
+                error_code=f"HTTP_{resp.status_code}",
+            )
+
+        ctype = (resp.headers.get("content-type") or "").lower()
+        fmt = "wav" if "wav" in ctype else "opus" if "opus" in ctype else "flac" if "flac" in ctype else body["response_format"]
+        cost_hdr = resp.headers.get("x-omniapi-pass-call-cost")
+        cost_val: float | None = None
+        if cost_hdr:
+            try:
+                cost_val = float(cost_hdr)
+            except ValueError:
+                cost_val = None
+        return SpeechResult(
+            audio_data=resp.content,
+            output_format=fmt,
+            metadata={
+                "provider": self.name,
+                "via_pass": True,
+                "upstream_provider": upstream_provider,
+                "model": target_model,
+                "voice_id": voice or self.DEFAULT_VOICE,
+                **({"cost_usd": cost_val} if cost_val is not None else {}),
+            },
+        )
+
+    async def close(self) -> None:
+        try:
+            await self._client.aclose()
+        except Exception:
+            pass

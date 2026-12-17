@@ -69,6 +69,9 @@
   --seiji-dot: #7a9a8a;
   --accent-num: #9e451c;
   --accent-calm: #3b6353;
+  --live-ink: var(--kaki-dot);
+  --live-on: #f3eee1;
+  --live-chip-bg: transparent;
 
   --riso-pink: #b8532a;
   --riso-blue: #46705f;
@@ -109,6 +112,9 @@
   --seiji-dot: #7da896;
   --accent-num: #e0885c;
   --accent-calm: #8cb8a5;
+  --live-ink: var(--kaki-dot);
+  --live-on: #181714;
+  --live-chip-bg: transparent;
 
   --riso-pink: #d97b4e;
   --riso-blue: #72a18e;

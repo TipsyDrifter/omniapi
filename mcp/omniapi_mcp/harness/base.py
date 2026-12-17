@@ -90,12 +90,20 @@ HEADLESS_SYSTEM_APPEND = (
 )
 
 
-def which_cli(name: str) -> Optional[str]:
-    """Locate a CLI; on Windows npm shims are .cmd files."""
-    for cand in (name, f"{name}.cmd", f"{name}.exe"):
+def which_cli(name: str, extra_dirs: tuple[Path, ...] = ()) -> Optional[str]:
+    """Locate a CLI on PATH (and optional vendor bin dirs); on Windows npm shims are .cmd files."""
+    cands = (name, f"{name}.exe", f"{name}.cmd") if os.name == "nt" else (name,)
+    for cand in cands:
         p = shutil.which(cand)
         if p:
             return p
+    for d in extra_dirs:
+        if not d.is_dir():
+            continue
+        for cand in cands:
+            hit = d / cand
+            if hit.is_file():
+                return str(hit)
     return None
 
 

@@ -22,6 +22,16 @@ function fmtAgo(ts: number | null | undefined): string {
   return `${Math.floor(sec / 3600)} 小時前同步`;
 }
 
+export const PASS_MOD_CAPS: { key: "text" | "image" | "speech" | "transcription" | "music" | "video" | "dispatch"; label: string; tip?: string }[] = [
+  { key: "text", label: "文字聊天" },
+  { key: "image", label: "圖片生成" },
+  { key: "speech", label: "語音合成" },
+  { key: "transcription", label: "語音轉錄" },
+  { key: "music", label: "音樂生成" },
+  { key: "video", label: "短影片", tip: "預設依方案解鎖以避免單支短片快速耗盡體驗額度" },
+  { key: "dispatch", label: "Agent 派工", tip: "透過雲端閘道替支援自訂端點的官方 CLI 注入憑證" },
+];
+
 export default function PassPanel(props: { pass: PassView; onScrollToKeys?: () => void }) {
   const { pass, onScrollToKeys } = props;
   const busy = useSettings((s) => s.passBusy);
@@ -128,7 +138,8 @@ export default function PassPanel(props: { pass: PassView; onScrollToKeys?: () =
   const isPaused = pass.ui_status === "paused";
   const isBroken = pass.ui_status === "invalid" || pass.ui_status === "expired" || pass.ui_status === "revoked";
   const mods = st?.modalities ?? ["text", "image"];
-  const videoUnlocked = mods.includes("video");
+  const provs = st?.providers ?? ["openrouter"];
+  const allVendors = provs.includes("*") || provs.includes("all");
   const defaults = st?.default_models ?? {};
   const maskedCode = `${pass.code.prefix ? `${pass.code.prefix}-` : ""}••••${pass.code.last4 ? `-${pass.code.last4}` : ""}`;
   const expText = fmtDate(st?.expires_at);
@@ -205,18 +216,23 @@ export default function PassPanel(props: { pass: PassView; onScrollToKeys?: () =
 
       <dl className="pass-kv-grid">
         <div className="pass-kv">
-          <dt>開放模態</dt>
+          <dt>開放能力</dt>
           <dd>
-            <span className={`pass-wg${mods.includes("text") ? "" : " off"}`}>文字聊天・單次文字</span>
-            <span className={`pass-wg${mods.includes("image") ? "" : " off"}`}>圖片生成</span>
-            <span className={`pass-wg${videoUnlocked ? "" : " off"}`} title={videoUnlocked ? "此組邀請碼已解鎖短片" : "預設關閉以避免單支短片快速耗盡體驗額度"}>
-              短影片（{videoUnlocked ? "已解鎖" : "依碼解鎖"}）
-            </span>
+            {PASS_MOD_CAPS.map((item) => {
+              const on = mods.includes(item.key);
+              return (
+                <span key={item.key} className={`pass-wg${on ? "" : " off"}`} title={on ? `此方案已開通${item.label}` : item.tip || `此方案尚未開通${item.label}`}>
+                  {item.label}
+                  {!on && (item.key === "video" || item.key === "dispatch") ? "（依方案解鎖）" : ""}
+                </span>
+              );
+            })}
           </dd>
         </div>
         <div className="pass-kv">
-          <dt>體驗通道預設模型</dt>
+          <dt>涵蓋通道與預設模型</dt>
           <dd>
+            <span className="pass-wg">{allVendors ? "全原廠直連＋聚合通道" : provs.join(" · ")}</span>
             {defaults.cheap ? <span className="code">{defaults.cheap}</span> : null}
             {defaults.standard && defaults.standard !== defaults.cheap ? <span className="code">{defaults.standard}</span> : null}
             {defaults.image ? <span className="code">{defaults.image}</span> : null}

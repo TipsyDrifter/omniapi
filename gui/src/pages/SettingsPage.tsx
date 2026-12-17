@@ -8,7 +8,7 @@ import McpHub from "@/components/settings/McpHub";
 import { ModelChooser, ModelLine } from "@/components/settings/ModelBits";
 import PassPanel from "@/components/settings/PassPanel";
 import ToolsList from "@/components/settings/ToolsList";
-import { allModels, callable, daysLeft, DEF_LABEL, defLabel, hhmm, indexById, isSunset, knownModalities, MOD, reasonText, resolveTier, slotOf, slotUsable, TIER_NAMES, usableOf, type Modality } from "@/lib/catalog";
+import { allModels, callable, daysLeft, DEF_LABEL, defLabel, hhmm, indexById, isSunset, knownModalities, MOD, modelUsable, reasonText, resolveTier, slotOf, TIER_NAMES, usableOf, type Modality } from "@/lib/catalog";
 import { GEN_KINDS, GEN_KIND_INFO } from "@/lib/modalities";
 import { useTouch } from "@/lib/rwd";
 import { useSendKey } from "@/lib/sendKey";
@@ -785,7 +785,7 @@ function ModelWarn({ value, ctx, target, p }: { value: string | null; ctx: strin
   const m = p.idx.get(id);
   if (!m) return null;
   const slot = slotOf(m.provider, p.models);
-  const u = slotUsable(p.settings, slot);
+  const u = modelUsable(m, p.settings, p.models);
   const out: ReactNode[] = [];
   if (slot && !callable(u)) {
     const L = p.settings.providers[slot].label;
@@ -1330,14 +1330,12 @@ function LookSection() {
 function SvcSection() {
   const status = useBoard((s) => s.status);
   const tools = useSettings((s) => s.tools);
-  const toolsBusy = useSettings((s) => s.toolsBusy);
   const toolsError = useSettings((s) => s.toolsError);
   const svc = status?.service;
   const copy = async (t: string, what: string) => {
     const ok = await copyText(t);
     logLocal([ok ? `已複製${what}的路徑` : `無法複製${what}的路徑（瀏覽器權限限制），請手動選取`]);
   };
-  const miss = tools?.summary.missing ?? 0;
   return (
     <section className="sx" id="s-svc">
       <div className="sx-h">
@@ -1413,22 +1411,8 @@ function SvcSection() {
             </details>
           </dd>
         </dl>
-        <div>
-          <div className="sx-lead" style={{ marginTop: 10 }}>
-            <b>這台電腦上的外部工具</b>：少了不會壞，只是某些功能用不了。{miss ? (
-              <>
-                目前少 <b>{miss}</b> 個。
-              </>
-            ) : null}
-          </div>
-          {tools ? <ToolsList data={tools} /> : <p className="x-dim">{toolsError ? `偵測不了：${toolsError}` : "偵測中…"}</p>}
-          <div className="tools-foot">
-            <span>上次偵測 {tools ? hhmm(tools.checked_at) : "—"}</span>
-            <span className="sp" />
-            <button type="button" className="btn soft" onClick={() => void loadTools(true)} disabled={toolsBusy}>
-              {toolsBusy ? "偵測中…" : "重新偵測"}
-            </button>
-          </div>
+        <div className="svc-hubs">
+          {tools ? <ToolsList data={tools} /> : <p className="x-dim">{toolsError ? `偵測不了本機工具：${toolsError}` : "正在偵測本機工具…"}</p>}
           <McpHub />
         </div>
       </div>

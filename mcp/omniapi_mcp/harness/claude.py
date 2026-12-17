@@ -127,9 +127,14 @@ ENDPOINTS = {
     "minimax": {"base_url": "https://api.minimax.io/anthropic"},
     "moonshot": {"base_url": "https://api.moonshot.ai/anthropic"},
     "zai": {"base_url": "https://api.z.ai/api/anthropic", "bearer": True},
+    # Alibaba Cloud Model Studio (DashScope) Anthropic-compatible endpoint (international default;
+    # China/workspace URLs are derived dynamically from settings.providers.qwen.base_url).
+    "qwen": {"base_url": "https://dashscope-intl.aliyuncs.com/apps/anthropic", "bearer": True},
     # OpenRouter: bearer token via ANTHROPIC_AUTH_TOKEN, ANTHROPIC_API_KEY must be
     # explicitly empty, and model discovery lets vendor/model ids through.
     "openrouter": {"base_url": "https://openrouter.ai/api", "bearer": True, "extra_env": {"CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY": "1"}},
+    # OmniAPI Pass dispatch gateway (D92): base_url comes from spec.pass_base_url, token from settings.omni_pass.code.
+    "omni_pass": {"base_url": None, "bearer": True, "extra_env": {"CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY": "1"}},
 }
 
 
@@ -162,6 +167,18 @@ class ClaudeHarness(HarnessAdapter):
         cfg = getattr(self.settings.providers, endpoint)
         return cfg.api_key
 
+    def _endpoint_base_url(self, endpoint: str, ep: dict[str, Any]) -> Optional[str]:
+        if endpoint == "qwen":
+            cfg = getattr(self.settings.providers, "qwen", None)
+            raw = (getattr(cfg, "base_url", None) or "").strip().rstrip("/")
+            if raw.endswith("/compatible-mode/v1"):
+                return raw[: -len("/compatible-mode/v1")] + "/apps/anthropic"
+            if raw.endswith("/compatible-mode"):
+                return raw[: -len("/compatible-mode")] + "/apps/anthropic"
+            if "/apps/anthropic" in raw:
+                return raw
+        return ep.get("base_url")
+
     def _cli_model(self, spec: RunSpec) -> str:
         model = spec.resolved_model or spec.model
         if spec.endpoint == "deepseek":
@@ -171,9 +188,9 @@ class ClaudeHarness(HarnessAdapter):
     def build_options(self, spec: RunSpec):
         from claude_agent_sdk import ClaudeAgentOptions
 
-        endpoint = spec.endpoint or "anthropic"
+        endpoint = "omni_pass" if spec.via_pass else (spec.endpoint or "anthropic")
         ep = ENDPOINTS[endpoint]
-        subscription = bool(ep.get("subscription"))
+        subscription = bool(ep.get("subscription")) and not spec.via_pass
 
         env = clean_env()
         env.update({"DISABLE_AUTOUPDATER": "1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"})
@@ -182,11 +199,18 @@ class ClaudeHarness(HarnessAdapter):
             # its default (~/.claude) and send no API key at all.
             env.pop("CLAUDE_CONFIG_DIR", None)
         else:
-            key = self._api_key("anthropic" if endpoint == "anthropic-api" else endpoint)
+            if spec.via_pass:
+                from ..config.pass_channel import pass_route_url
+
+                key = self.settings.omni_pass.code
+                base_url = spec.pass_base_url or pass_route_url(self.settings, "dispatch_anthropic")
+            else:
+                key = self._api_key("anthropic" if endpoint == "anthropic-api" else endpoint)
+                base_url = self._endpoint_base_url(endpoint, ep)
             cfg_dir = _prepare_config_dir(endpoint, key)
             env["CLAUDE_CONFIG_DIR"] = str(cfg_dir)
-            if ep.get("base_url"):
-                env["ANTHROPIC_BASE_URL"] = ep["base_url"]
+            if base_url:
+                env["ANTHROPIC_BASE_URL"] = base_url
             if ep.get("bearer"):
                 env["ANTHROPIC_AUTH_TOKEN"] = key
                 env["ANTHROPIC_API_KEY"] = ""

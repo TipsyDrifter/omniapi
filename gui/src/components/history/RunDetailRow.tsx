@@ -95,7 +95,7 @@ export default function RunDetailRow({ run, cols = 8 }: RunDetailRowProps) {
               </>
             )}
             <div className="actions">
-              <Link to={`/runs/${encodeURIComponent(run.id)}`}>整段還原 →</Link>
+              <Link to={`/runs/${encodeURIComponent(run.id)}`}>查看與續派 →</Link>
               {live && <CancelButton runId={run.id} />}
             </div>
             {run.error && (

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Link } from "react-router-dom";
 import { api } from "@/api/client";
 import type { ChatDetail } from "@/api/types";
+import SidebarToggle from "@/components/SidebarToggle";
 import { usd } from "@/lib/format";
 import { deleteChat, updateChat } from "@/store/chat";
 
@@ -201,6 +202,12 @@ export default function ChatHeader({ conv, pathCount, live, onArchived }: ChatHe
         </span>
       </div>
       <div className={`ch-head${editing || del ? " open" : ""}`} ref={headRef}>
+        <div className="rail-bar">
+          <SidebarToggle />
+          <Link className="rail-plus" to="/chat" title="原地開啟新聊天">
+            ＋ 新聊天
+          </Link>
+        </div>
         {editing ? (
           <input
             className="ch-title-in"

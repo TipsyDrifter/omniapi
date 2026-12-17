@@ -49,6 +49,9 @@
 .mk-sandbox { margin: -8px 0 20px; font-size: var(--fs-xs); }
 
 /* 四個分頁鈕：章＋中文＋拉丁小標；選中＝2px 墨框＋第二層紙＋實墨影 */
+.mk-head-r { margin-left: auto; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.mk-tray-peek { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px 5px; }
+.mk-tray-peek .drum { width: 12px; height: 12px; border-width: 1.5px; }
 .mk-tabs { margin-left: auto; display: flex; gap: 6px; align-self: center; }
 .mk-tabs button {
   display: grid; grid-template-columns: auto auto; grid-template-rows: auto auto; column-gap: 9px; align-items: center; text-align: left;
@@ -106,24 +109,28 @@
 .mk-mini:disabled { border-style: dashed; color: var(--ink-70); }
 .mk-mini[aria-pressed="true"] { border-color: var(--ink); background: var(--paper-deep); }
 
-/* ============ 模型清單（同新對話頁 dp-mrow 的語彙） ============ */
-.mk-mlist { position: relative; border: 1.5px solid var(--ink-25); background: var(--paper); max-height: 330px; overflow-y: auto; scrollbar-color: var(--ink-45) transparent; }
+/* ============ 模型清單（同新對話頁 dp-mrow 的雙層名片語彙） ============ */
+.mk-mlist { position: relative; border: 1.5px solid var(--ink-25); background: var(--paper); max-height: 452px; overflow-y: auto; scrollbar-color: var(--ink-45) transparent; }
 .mk-mrow {
   display: grid; grid-template-columns: minmax(0, 1fr) auto auto; column-gap: 9px; align-items: baseline;
-  width: 100%; text-align: left; padding: 6px 9px 5px; border-bottom: 1px dashed var(--ink-25); color: var(--ink);
+  width: 100%; text-align: left; padding: 6px 9px; border-bottom: 1px dashed var(--ink-25); color: var(--ink);
 }
+.mk-mrow.mc-row { grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; cursor: pointer; }
 .mk-mrow:last-child { border-bottom: 0; }
-.mk-mrow .code { font-size: var(--fs-xs); color: var(--ink); }
+.mk-mrow .code { font-size: var(--fs-m11); color: var(--ink-70); }
 .mk-mrow .dp-tag { grid-column: 2; grid-row: 1; }
+.mk-mrow.mc-row .dp-tag { grid-column: auto; grid-row: auto; }
 .mk-price { grid-column: 3; grid-row: 1; font-family: var(--font-mono); font-size: var(--fs-m11); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--ink); }
+.mk-mrow.mc-row .mk-price { grid-column: auto; grid-row: auto; }
 .mk-price.none { font-family: var(--font-label); font-weight: 700; color: var(--ink-70); }
 .mk-prov { grid-column: 1 / -1; font-family: var(--font-sans); font-size: var(--fs-m11); color: var(--ink-70); }
 .mk-why { grid-column: 1 / -1; font-family: var(--font-label); font-weight: 700; font-size: var(--fs-m11); color: var(--ink); margin-top: 2px; }
+.mk-mrow.mc-row .mk-why { grid-column: 2 / -1; }
 .mk-why u { text-decoration: none; box-shadow: inset 0 -2px 0 var(--ink); }
-.mk-mrow:hover:not(:disabled) { background: var(--paper-deep); }
+.mk-mrow:hover:not(:disabled):not(.is-disabled) { background: var(--paper-deep); }
 .mk-mrow[aria-selected="true"] { background: var(--paper-deep); box-shadow: inset 0 0 0 2px var(--ink); }
-.mk-mrow:disabled { background: repeating-linear-gradient(135deg, var(--ink-25) 0 1px, transparent 1px 7px); }
-.mk-mrow:disabled .code, .mk-mrow:disabled .mk-price { color: var(--ink-70); }
+.mk-mrow:disabled, .mk-mrow.is-disabled { background: repeating-linear-gradient(135deg, var(--ink-25) 0 1px, transparent 1px 7px); cursor: not-allowed; }
+.mk-mrow:disabled .code, .mk-mrow:disabled .mk-price, .mk-mrow.is-disabled .mc-name, .mk-mrow.is-disabled .code, .mk-mrow.is-disabled .mk-price { color: var(--ink-70); }
 .mk-mmore { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-top: 6px; }
 
 /* 聲音清單：一列＝選擇鈕＋試聽 */
@@ -237,10 +244,15 @@
   /* 等待卡的 6px 實墨影不要被捲動容器裁掉 */
   padding: 0 8px 10px 0; margin-right: -8px;
 }
-.mk-tray-h { display: flex; align-items: baseline; gap: 8px; border-bottom: 2px solid var(--ink); padding-bottom: 5px; position: sticky; top: 0; background: var(--paper); z-index: 1; }
+.mk-tray-h { display: flex; flex-direction: column; gap: 6px; border-bottom: 2px solid var(--ink); padding-bottom: 7px; position: sticky; top: 0; background: var(--paper); z-index: 1; }
+.mk-tray-top { display: flex; align-items: baseline; gap: 8px; }
 .mk-tray-h b { font-family: var(--font-label); font-weight: 700; font-size: var(--fs-l); }
 .mk-tray-h .lbl { font-size: var(--fs-m11); letter-spacing: 0.14em; }
 .mk-tray-n { margin-left: auto; font-family: var(--font-sans); font-size: var(--fs-m11); color: var(--ink-70); }
+.mk-tray-tools { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.mk-tray-wall { font-family: var(--font-label); font-weight: 700; font-size: var(--fs-xs); color: var(--ink-70); text-decoration: none; border-bottom: 1px dashed var(--ink-45); padding-bottom: 1px; }
+.mk-tray-wall:hover { color: var(--ink); border-bottom-style: solid; border-bottom-color: var(--ink); }
+.mk-tray-fold { padding: 2px 8px 1px; font-size: var(--fs-m11); }
 .mk-oi { border: 2px solid var(--ink); background: var(--paper); position: relative; flex: none; }
 .mk-oi-h { display: flex; align-items: center; gap: 8px; padding: 10px 12px 0; }
 .mk-oi-h .live-stamp { font-size: var(--fs-s); padding: 1px 8px 0; }

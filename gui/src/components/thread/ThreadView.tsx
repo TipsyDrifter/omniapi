@@ -1,27 +1,29 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { EventRow, Run, Thread } from "@/api/types";
 import { FEED_CHIPS, FeedList, NO_PRINT_OVER, STICK_PX, feedCounts, type FeedFilter } from "@/components/feed";
 import { StateStamp } from "@/components/live";
-import { dt, harnessClass, usd } from "@/lib/format";
+import { dt, usd } from "@/lib/format";
 import { useTier } from "@/lib/rwd";
 import { isLiveRun, loadRunEvents, useBoard } from "@/store/board";
 import CancelButton from "./CancelButton";
 import Composer from "./Composer";
 import { mergeRun } from "./useThread";
 
-/* 追問串（決策記錄 M5-g）：整條串共用一個捲動區與一組篩選 chips；
-   每段＝一筆 run：分段表頭 → prompt → 該段事件流。最底下是追問輸入框。 */
+/* 追問串（決策記錄 M5-g／D94）：整條串共用一個捲動區與一組篩選 chips；
+   頂端可傳入 topSlot（紙底高密度工單聯），並與聊天頁共用 --chat-measure 置中閱讀軸。 */
 
 export interface ThreadViewProps {
   thread: Thread;
   /** 網址指到的那筆（標出來、載入後捲過去） */
   targetId: string;
   onStarted: (runId: string) => void | Promise<void>;
+  /** 捲動閱讀軸頂端插槽（紙底工單聯） */
+  topSlot?: ReactNode;
 }
 
 const NO_EVENTS: EventRow[] = [];
 
-export default function ThreadView({ thread, targetId, onStarted }: ThreadViewProps) {
+export default function ThreadView({ thread, targetId, onStarted, topSlot }: ThreadViewProps) {
   const ids = useMemo(() => thread.runs.map((r) => r.id), [thread]);
   const storeRuns = useBoard((s) => ids.map((id) => s.runs[id]));
   const eventLists = useBoard((s) => ids.map((id) => s.events[id]));
@@ -122,7 +124,7 @@ export default function ThreadView({ thread, targetId, onStarted }: ThreadViewPr
   };
 
   return (
-    <div className={`feedbox thread ${harnessClass(leaf?.harness)}`}>
+    <div className={`feedbox thread${leafLive ? " is-live" : ""}`}>
       <div className="feedhead">
         <h2>
           <span className="ovp" data-t="Live">
@@ -148,7 +150,8 @@ export default function ThreadView({ thread, targetId, onStarted }: ThreadViewPr
           <span className="n">{allEvents.length}</span> 則
         </span>
       </div>
-      <div ref={feedRef} className={`feed thread-feed${allEvents.length > NO_PRINT_OVER ? " no-print" : ""}`} aria-live="polite" onScroll={onScroll}>
+      <div ref={feedRef} className={`feed thread-feed${!leafLive || allEvents.length > NO_PRINT_OVER ? " no-print" : ""}`} aria-live="polite" onScroll={onScroll}>
+        {topSlot ? <div className="thread-top-slot">{topSlot}</div> : null}
         {runs.map((r, i) => (
           <Segment
             key={r.id}
@@ -191,7 +194,7 @@ function Segment({ run, index, isLeaf, isTarget, multi, events, loaded, loadErr,
   const live = isLiveRun(run);
   const resumed = index > 0;
   return (
-    <section ref={segRef} className={`seg ${harnessClass(run.harness)}${isTarget && multi ? " target" : ""}`} aria-current={isTarget && multi ? "true" : undefined} data-run={run.id}>
+    <section ref={segRef} className={`seg${live ? " is-live" : ""}${isTarget && multi ? " target" : ""}`} aria-current={isTarget && multi ? "true" : undefined} data-run={run.id}>
       <header className="seg-head">
         <span className="seg-no">
           {resumed ? <span className="resu">續</span> : null}第 <span className="n">{index + 1}</span> 段

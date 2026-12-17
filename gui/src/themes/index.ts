@@ -111,6 +111,8 @@ const STYLE_KEY = "omniapi.style";
 const MODE_KEY = "omniapi.mode";
 const CHAT_WIDTH_KEY = "omniapi.chatWidth";
 const CHAT_SIDE_KEY = "omniapi.chatSideWidth";
+const DISPATCH_SIDE_KEY = "omniapi.dispatchSideWidth";
+const SIDE_COLLAPSED_KEY = "omniapi.sideCollapsed";
 const LEGACY_KEY = "omniapi.theme";
 
 export const DEFAULT_STYLE: StyleId = "riso";
@@ -119,6 +121,9 @@ export const DEFAULT_CHAT_WIDTH: ChatWidth = "standard";
 export const DEFAULT_CHAT_SIDE_WIDTH = 300;
 export const MIN_CHAT_SIDE_WIDTH = 220;
 export const MAX_CHAT_SIDE_WIDTH = 480;
+export const DEFAULT_DISPATCH_SIDE_WIDTH = 310;
+export const MIN_DISPATCH_SIDE_WIDTH = 230;
+export const MAX_DISPATCH_SIDE_WIDTH = 480;
 
 export interface AppearanceSnapshot {
   style: StyleId;
@@ -167,6 +172,69 @@ export function saveChatSideWidth(px: number): number {
     /* ignore */
   }
   return clamped;
+}
+
+export function clampDispatchSideWidth(px: number): number {
+  if (!Number.isFinite(px)) return DEFAULT_DISPATCH_SIDE_WIDTH;
+  return Math.round(Math.min(MAX_DISPATCH_SIDE_WIDTH, Math.max(MIN_DISPATCH_SIDE_WIDTH, px)));
+}
+
+export function readDispatchSideWidth(): number {
+  if (typeof window === "undefined") return DEFAULT_DISPATCH_SIDE_WIDTH;
+  try {
+    const raw = localStorage.getItem(DISPATCH_SIDE_KEY);
+    if (!raw) return DEFAULT_DISPATCH_SIDE_WIDTH;
+    return clampDispatchSideWidth(Number(raw));
+  } catch {
+    return DEFAULT_DISPATCH_SIDE_WIDTH;
+  }
+}
+
+export function saveDispatchSideWidth(px: number): number {
+  const clamped = clampDispatchSideWidth(px);
+  try {
+    localStorage.setItem(DISPATCH_SIDE_KEY, String(clamped));
+  } catch {
+    /* ignore */
+  }
+  return clamped;
+}
+
+/* ---------- 派工與聊天共用的側邊欄收合狀態（Ctrl/Cmd + B） ---------- */
+let sideCollapsedState: boolean = (() => {
+  if (typeof window === "undefined") return false;
+  try {
+    return localStorage.getItem(SIDE_COLLAPSED_KEY) === "1";
+  } catch {
+    return false;
+  }
+})();
+
+const sideListeners = new Set<() => void>();
+
+export function setSideCollapsed(next: boolean): void {
+  if (sideCollapsedState === next) return;
+  sideCollapsedState = next;
+  try {
+    localStorage.setItem(SIDE_COLLAPSED_KEY, next ? "1" : "0");
+  } catch {
+    /* ignore */
+  }
+  sideListeners.forEach((l) => l());
+}
+
+export function toggleSideCollapsed(): void {
+  setSideCollapsed(!sideCollapsedState);
+}
+
+function subSide(l: () => void): () => void {
+  sideListeners.add(l);
+  return () => sideListeners.delete(l);
+}
+
+export function useSideCollapsed(): [boolean, (v: boolean) => void, () => void] {
+  const val = useSyncExternalStore(subSide, () => sideCollapsedState, () => false);
+  return [val, setSideCollapsed, toggleSideCollapsed];
 }
 
 function systemScheme(): ColorScheme {

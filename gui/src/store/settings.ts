@@ -12,6 +12,7 @@ import type {
   DefaultKind,
   DesktopAutostart,
   McpClientsResponse,
+  ModelPrefs,
   ModelsResponse,
   PassFallbackNotice,
   PassVerifyResult,
@@ -25,6 +26,7 @@ import type {
 } from "@/api/types";
 import { invalidateTextModels } from "@/components/chat/useModels";
 import { defLabel } from "@/lib/catalog";
+import { canonicalModelKey } from "@/lib/modelDisplay";
 import { getBoardState, onBusEvent, onResync } from "@/store/board";
 
 export type LogSt = "ok" | "warn" | "pending" | "local" | "err";
@@ -572,16 +574,79 @@ export function dismissPassFallback(): void {
   set({ passFallback: null });
 }
 
+/* ---------------- 模型最愛與最近使用（存入 settings.json 跨視窗同步） ---------------- */
+const EMPTY_PREFS: ModelPrefs = { favorites: [], recent: [] };
+const MAX_RECENT_LOCAL = 16;
+
+function currentPrefs(): ModelPrefs {
+  const m = state.settings?.models;
+  return m ? { favorites: m.favorites ?? [], recent: m.recent ?? [] } : EMPTY_PREFS;
+}
+
+export function useModelPrefs(): ModelPrefs {
+  return useSettings((s) => s.settings?.models ?? EMPTY_PREFS);
+}
+
+/** 釘選或取消最愛模型（樂觀更新＋靜默 PATCH，不洗設定頁變更紀錄） */
+export async function toggleFavoriteModel(modelOrKey: string | { id: string; canonical_id?: string }): Promise<void> {
+  const key = canonicalModelKey(modelOrKey);
+  if (!key) return;
+  const cur = currentPrefs();
+  const exists = cur.favorites.some((x) => canonicalModelKey(x) === key);
+  const next = exists ? cur.favorites.filter((x) => canonicalModelKey(x) !== key) : [key, ...cur.favorites];
+  const before = state.settings;
+  if (before) {
+    set({ settings: { ...before, models: { ...cur, favorites: next } } });
+  }
+  ownUntil = Date.now() + 3000;
+  try {
+    const r = await api.patchSettings({ models: { favorites: next } });
+    const { changed: _c, providers_changed: _p, warnings: _w, ...view } = r;
+    set({ settings: view });
+    ownUntil = Date.now() + 2000;
+  } catch {
+    if (before) set({ settings: before });
+  }
+}
+
+/** 記錄最近使用的模型（置頂保留最多 16 筆；靜默跨視窗同步） */
+export async function recordRecentModel(modelOrKey: string | { id: string; canonical_id?: string } | null | undefined): Promise<void> {
+  if (!modelOrKey) return;
+  const raw = typeof modelOrKey === "string" ? modelOrKey.trim() : modelOrKey.id.trim();
+  if (!raw || raw === "cheap" || raw === "standard" || raw === "strong" || raw.startsWith("echo") || raw.startsWith("replay")) return;
+  const key = canonicalModelKey(modelOrKey);
+  if (!key) return;
+  const cur = currentPrefs();
+  if (cur.recent.length > 0 && canonicalModelKey(cur.recent[0]) === key) return;
+  const next = [key, ...cur.recent.filter((x) => canonicalModelKey(x) !== key)].slice(0, MAX_RECENT_LOCAL);
+  const before = state.settings;
+  if (before) {
+    set({ settings: { ...before, models: { ...cur, recent: next } } });
+  }
+  ownUntil = Date.now() + 3000;
+  try {
+    const r = await api.patchSettings({ models: { recent: next } });
+    const { changed: _c, providers_changed: _p, warnings: _w, ...view } = r;
+    set({ settings: view });
+    ownUntil = Date.now() + 2000;
+  } catch {
+    /* 記錄最近使用失敗不影響主流程 */
+  }
+}
+
 /* ---------------- 匯流排 ---------------- */
 function onBus(e: BusEvent): void {
   if (e.type === "settings.changed") {
-    if (Date.now() > ownUntil) {
-      const changed = (e as { changed?: string[] }).changed ?? [];
+    const changed = (e as { changed?: string[] }).changed ?? [];
+    const onlyPrefs = changed.length > 0 && changed.every((f) => f.startsWith("models."));
+    if (Date.now() > ownUntil && !onlyPrefs) {
       addLog({ what: ["別的分頁或程式改了設定"], st: "ok", sub: [changed.length ? changed.map(fieldName).join("、") : "已重新讀取"] });
     }
     void loadSettings();
-    invalidateTextModels();
-    if (state.models) void loadModels(true);
+    if (!onlyPrefs) {
+      invalidateTextModels();
+      if (state.models) void loadModels(true);
+    }
   } else if (e.type === "catalog.refreshed") {
     const counts = ((e as { providers?: Record<string, number> }).providers ?? {}) as Record<string, number>;
     for (const x of state.log) {

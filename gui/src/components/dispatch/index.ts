@@ -4,4 +4,7 @@ export { HarnessPicker } from "./HarnessPicker";
 export { CwdPicker } from "./CwdPicker";
 export { Permissions } from "./Permissions";
 export { Toolbox } from "./Toolbox";
+export { default as DispatchList } from "./DispatchList";
+export { default as DispatchCompose } from "./DispatchCompose";
+export { default as DispatchDetail } from "./DispatchDetail";
 export * from "./draft";

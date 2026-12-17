@@ -4,10 +4,19 @@ import type { EventPayload, EventType, Run } from "@/api/types";
 export const TZ = "Asia/Taipei";
 
 /** harness 代號 → 人話 */
-export const HARNESS_NAME: Record<string, string> = { claude: "Claude Code", codex: "Codex", gemini: "Gemini CLI" };
+export const HARNESS_NAME: Record<string, string> = {
+  claude: "Claude Code",
+  codex: "Codex",
+  gemini: "Gemini CLI",
+  qwen: "Qwen Code",
+  kimi: "Kimi Code",
+  vibe: "Mistral Vibe",
+  grok: "Grok Build",
+};
+const INK_HARNESSES = new Set(["claude", "codex", "gemini"]);
 export const harnessName = (h: string | null | undefined): string => (h ? HARNESS_NAME[h] ?? h : "—");
-/** harness 油墨 class（THEME.md §1.3）：未知 harness 退回 .h-unknown */
-export const harnessClass = (h: string | null | undefined): string => (h && h in HARNESS_NAME ? `h-${h}` : "h-unknown");
+/** harness 油墨 class（視覺規範三支招牌油墨限定；其餘原廠 CLI 採高對比單墨 .h-unknown） */
+export const harnessClass = (h: string | null | undefined): string => (h && INK_HARNESSES.has(h) ? `h-${h}` : "h-unknown");
 
 const fmtDT = new Intl.DateTimeFormat("zh-TW", { timeZone: TZ, month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false });
 const fmtDTs = new Intl.DateTimeFormat("zh-TW", { timeZone: TZ, month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
@@ -39,6 +48,15 @@ export const splitTitle = (t: string | null | undefined): { n: number; t: string
   const m = s.match(/^((?:↩\s*)+)/);
   const n = m ? (m[1].match(/↩/g) ?? []).length : 0;
   return { n, t: m ? s.slice(m[1].length) : s };
+};
+
+/** 從完整工作目錄路徑擷取最後一層專案短名稱（例如 `C:\Projects\OmniAPI` → `OmniAPI`） */
+export const shortCwd = (cwd: string | null | undefined): string | null => {
+  if (!cwd) return null;
+  const trimmed = cwd.trim().replace(/[\\/]+$/, "");
+  if (!trimmed) return null;
+  const parts = trimmed.split(/[\\/]/).filter(Boolean);
+  return parts.length ? parts[parts.length - 1] : trimmed;
 };
 
 /** `mcp__srv__tool` → { srv, n } */

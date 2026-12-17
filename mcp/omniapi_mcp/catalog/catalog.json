@@ -104,7 +104,7 @@
   "xai": {
    "label": "xAI (Grok)",
    "discovery": "openai_compatible",
-   "harness": null,
+   "harness": "grok",
    "modalities": [
     "text"
    ],
@@ -140,7 +140,7 @@
   "moonshot": {
    "label": "Moonshot AI (Kimi)",
    "discovery": "openai_compatible",
-   "harness": "claude",
+   "harness": "kimi",
    "modalities": [
     "text"
    ],
@@ -176,7 +176,7 @@
   "qwen": {
    "label": "Alibaba Qwen",
    "discovery": "openai_compatible",
-   "harness": null,
+   "harness": "qwen",
    "modalities": [
     "text"
    ],
@@ -194,7 +194,7 @@
   "mistral": {
    "label": "Mistral AI",
    "discovery": "openai_compatible",
-   "harness": null,
+   "harness": "vibe",
    "modalities": [
     "text"
    ],

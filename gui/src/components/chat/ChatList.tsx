@@ -1,18 +1,19 @@
+import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import type { ChatSummary } from "@/api/types";
+import SidebarToggle from "@/components/SidebarToggle";
 import { dt, usd } from "@/lib/format";
+import { cleanModelName } from "@/lib/modelDisplay";
 import { useTier } from "@/lib/rwd";
 import { sendKeyName, useSendKey } from "@/lib/sendKey";
 import { selectChatList, useChat } from "@/store/chat";
 import { selectChatsGenerating, useMake } from "@/store/make";
 
-/* 左欄：對話清單（最近活動在前；封存的 store 已濾掉）。目前開著的那筆＝紙深底＋墨框。
-   1.2-M4：這段聊天裡按了生成、還在做的，標「生成中」；金額＝聊天＋從這段聊天來的生成與轉錄（後端的合計 generation_cost_usd）。 */
+/* 左欄：對話清單（與 DispatchList 100% 對稱骨架：新增鈕＋側欄收合鈕＋即時搜尋＋清單）。
+   平時純淨紙墨，僅正在回覆或生成中的對話點亮主題專屬動態指示器。 */
 
 export interface ChatListProps {
-  /** 目前開著的對話 id（/chat 時為空） */
   activeId?: string;
-  /** 讀清單失敗的原因 */
   error?: string | null;
 }
 
@@ -24,6 +25,19 @@ export default function ChatList({ activeId, error }: ChatListProps) {
   const genIds = useMake(selectChatsGenerating);
   const [sendKey] = useSendKey();
   const tier = useTier();
+  const [query, setQuery] = useState("");
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return list;
+    return list.filter((c) => {
+      const hay = `${c.title ?? ""} ${c.model ?? ""} ${c.model ? cleanModelName(null, c.model) : ""} ${c.id}`.toLowerCase();
+      return hay.includes(q);
+    });
+  }, [list, query]);
+
+  const emptyFiltered = loaded && list.length > 0 && filtered.length === 0;
+
   return (
     <div className="chat-side">
       <div className="sechead chat-sechead">
@@ -33,11 +47,25 @@ export default function ChatList({ activeId, error }: ChatListProps) {
           </span>
         </h2>
         <span className="zh">聊天</span>
-        {/* 手機（S 段）清單自己一層：「＋新聊天」開新聊天那一層（/chat?new） */}
-        <Link className="chat-new" to={tier === "s" ? "/chat?new=1" : "/chat"} aria-current={activeId || tier === "s" ? undefined : "page"}>
-          ＋新聊天
-        </Link>
+        <div className="side-head-acts">
+          <Link className="chat-new" to={tier === "s" ? "/chat?new=1" : "/chat"} aria-current={activeId || tier === "s" ? undefined : "page"}>
+            ＋ 新聊天
+          </Link>
+          <SidebarToggle />
+        </div>
       </div>
+
+      <div className="dw-filter chat-filter">
+        <input
+          type="search"
+          className="dp-in dw-search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="搜尋對話標題或模型…"
+          aria-label="搜尋聊天對話"
+        />
+      </div>
+
       <div className="chat-list" role="list">
         {error ? (
           <div className="warn">
@@ -48,31 +76,44 @@ export default function ChatList({ activeId, error }: ChatListProps) {
         {loaded && list.length === 0 ? (
           <div className="chat-list-empty">
             <p>還沒有留存的對話。</p>
-            <p>在右側寫下第一則訊息、按 {sendKeyName(sendKey)} 即可開始討論；也能從頂欄右上角「＋新委託」發起對話。</p>
+            <p>在右側寫下第一則訊息、按 {sendKeyName(sendKey)} 即可開始討論。</p>
           </div>
         ) : null}
-        {list.map((c) => (
-          <ChatItem key={c.id} c={c} active={c.id === activeId} live={c.live === true || liveSet.has(c.id)} generating={genIds.includes(c.id)} genCost={c.generation_cost_usd ?? undefined} />
+        {emptyFiltered ? (
+          <div className="chat-list-empty">
+            <p>找不到符合條件的對話。</p>
+            <button type="button" className="dp-mini" onClick={() => setQuery("")}>
+              清除搜尋
+            </button>
+          </div>
+        ) : null}
+        {filtered.map((c) => (
+          <ChatItem
+            key={c.id}
+            c={c}
+            active={c.id === activeId}
+            live={c.live === true || liveSet.has(c.id)}
+            generating={genIds.includes(c.id)}
+            genCost={c.generation_cost_usd ?? undefined}
+          />
         ))}
       </div>
     </div>
   );
 }
 
-function shortModelLabel(m: string | null | undefined): string {
-  if (!m) return "—";
-  return m.includes("/") ? m.split("/").slice(1).join("/") : m;
-}
-
 function ChatItem({ c, active, live, generating, genCost }: { c: ChatSummary; active: boolean; live: boolean; generating: boolean; genCost?: number }) {
-  // 一則有價的回覆都沒有、卻有未計價的回覆 → 整個寫「未計價」；否則寫合計（同表頭的規則）；在這段聊天裡生成的另外加進去
   const chatCost = (c.priced ?? 0) === 0 && c.unpriced > 0 ? null : c.cost_usd;
   const cost = chatCost == null && genCost == null ? null : usd((chatCost ?? 0) + (genCost ?? 0), 4);
   const fullTitle = c.title || "（未命名）";
   const costNotes = [genCost != null ? `含在這段聊天裡生成的 ${usd(genCost, 4)}` : "", c.unpriced > 0 ? `另有 ${c.unpriced} 則未計價` : ""].filter(Boolean).join("；");
+  const modelTitle = c.model ? cleanModelName(null, c.model) : "—";
+  const isLiveNow = live || generating;
+
   return (
-    <Link role="listitem" className="ci" to={`/chat/${encodeURIComponent(c.id)}`} aria-current={active ? "page" : undefined}>
+    <Link role="listitem" className={`ci${isLiveNow ? " is-live" : ""}`} to={`/chat/${encodeURIComponent(c.id)}`} aria-current={active ? "page" : undefined}>
       <span className="chat-ci-row">
+        {isLiveNow ? <span className="drum" aria-hidden="true" /> : null}
         <span className="ci-title" title={fullTitle}>
           {fullTitle}
         </span>
@@ -84,7 +125,7 @@ function ChatItem({ c, active, live, generating, genCost }: { c: ChatSummary; ac
         ) : null}
       </span>
       <span className="chat-ci-meta" title={`${c.model ?? "—"} · ${dt(c.updated_at)} · ${c.n_messages} 則${cost ? ` · ${cost}` : ""}${costNotes ? `（${costNotes}）` : ""}`}>
-        <span className="code ci-model">{shortModelLabel(c.model)}</span>
+        <span className="ci-model">{modelTitle}</span>
         <span className="ci-r">
           <span className="n">{dt(c.updated_at)}</span>
           {cost ? (

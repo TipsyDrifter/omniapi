@@ -5,8 +5,11 @@ import type { Artifact, Estimate, GenModel, GenOptions, GenRequest } from "@/api
 import { dt } from "@/lib/format";
 import { onSendKey, sendHint, sendKeyName, useSendKey } from "@/lib/sendKey";
 import { Field } from "@/components/dispatch";
-import { ModelFilterBar, RankBadge, VendorHead, needsFilterBar, useModelFilter, type CapFilter } from "@/components/ModelFilterBar";
+import { ChannelSwitch, FavoriteStar, ModelCard } from "@/components/ModelCard";
+import { ModelFilterBar, VendorHead, needsFilterBar, useModelFilter, type CapFilter } from "@/components/ModelFilterBar";
+import { channelLabel, cleanModelName } from "@/lib/modelDisplay";
 import { WORK_KIND_INFO, isWorkKind, kindsOfMedia, warnUnknown } from "@/lib/modalities";
+import { recordRecentModel } from "@/store/settings";
 import { GLYPH, baseName, firstLine, msShort, priceText, type Built } from "./draft";
 
 /** 能當轉錄音檔的作品（語音、音樂）；文字作品（逐字稿、歌詞） */
@@ -87,20 +90,31 @@ const byStatus = (a: GenModel, b: GenModel) => statusRank(a) - statusRank(b);
 const isUsable = (m: GenModel) => m.available;
 
 
-/** 生成頁的模型清單：篩選列同新對話頁（components/ModelFilterBar），預設熱門序；caps＝這一種表單的能力 chips */
+/** 生成頁的模型清單：雙層模型名片＋旁路通道切換＋★最愛與高視野 */
 export function ModelList({ models, sel, onSel, loading, error, caps }: { models: GenModel[]; sel: string | null; onSel: (id: string) => void; loading: boolean; error: string | null; caps?: CapFilter<GenModel>[] }) {
   const f = useModelFilter(models, { caps, usable: isUsable, keep: sel, baseOrder: byStatus });
   const rows = f.shown;
   const listRef = useRef<HTMLDivElement>(null);
-  // 進頁時把選中的那列捲進可視範圍
+  // 進頁時把選中的那列捲進可視範圍（避開頂部黏性分組標題）
   useEffect(() => {
     const l = listRef.current;
     const on = l?.querySelector<HTMLElement>("[aria-selected=true]");
-    if (l && on && (on.offsetTop + on.offsetHeight > l.scrollTop + l.clientHeight || on.offsetTop < l.scrollTop)) l.scrollTop = Math.max(0, on.offsetTop - 8);
+    if (!l || !on) return;
+    const lr = l.getBoundingClientRect();
+    const or = on.getBoundingClientRect();
+    const stickyPad = 34;
+    if (or.top < lr.top + stickyPad || or.bottom > lr.bottom) {
+      l.scrollTop = Math.max(0, l.scrollTop + or.top - lr.top - stickyPad);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [models.length]);
   const usable = models.filter((m) => m.available).length;
   const dupNames = useMemo(() => sameNames(models), [models]);
+  const choose = (m: GenModel) => {
+    if (!m.available) return;
+    void recordRecentModel(m);
+    onSel(m.id);
+  };
   return (
     <Field lbl="Model" zh="模型" aside={models.length ? `${models.length} 個 · 可用 ${usable} · 價格取自模型目錄` : null}>
       {error ? (
@@ -115,31 +129,44 @@ export function ModelList({ models, sel, onSel, loading, error, caps }: { models
         {rows.map((m, i) => {
           const p = priceText(m);
           const head = f.head(rows, i);
+          const channels = !f.all ? f.usableChannelsOf(m) : [];
+          const title = cleanModelName(m.name, m.id);
+          const badges =
+            m.status === "deprecated" ? (
+              <span className="dp-tag" title={m.replacement ? `官方建議改用 ${m.replacement}` : undefined}>
+                {m.shutdown ? `${m.shutdown} 關閉` : "即將關閉"}
+              </span>
+            ) : m.status === "discovered" ? (
+              <span className="dp-tag">未整理</span>
+            ) : null;
           return (
-            <Fragment key={m.id}>
+            <Fragment key={`${m.provider}/${m.id}`}>
               {head ? <VendorHead label={head.label} count={head.count} /> : null}
-              <button type="button" role="option" className="mk-mrow" aria-selected={m.id === sel} disabled={!m.available} onClick={() => onSel(m.id)} aria-label={genRowLabel(m, dupNames)} title={m.note ?? m.name ?? m.id} data-model={m.id}>
-                <span className="mf-id">
-                  <span className="code">{m.id}</span>
-                  <RankBadge m={m} />
-                </span>
-                {m.status === "deprecated" ? (
-                  <span className="dp-tag" title={m.replacement ? `官方建議改用 ${m.replacement}` : undefined}>
-                    {m.shutdown ? `${m.shutdown} 關閉` : "即將關閉"}
-                  </span>
-                ) : m.status === "discovered" ? (
-                  <span className="dp-tag">未整理</span>
-                ) : (
-                  <span />
-                )}
-                <span className={p ? "mk-price n" : "mk-price none"}>{p ?? "未定價"}</span>
-                <span className="mk-prov">
-                  {m.provider}
-                  {m.vendor_label ? ` · 原廠 ${m.vendor_label}` : ""}
-                  {m.name ? ` · ${m.name}` : ""}
+              <div
+                role="option"
+                className={`mk-mrow mc-row${!m.available ? " is-disabled" : ""}`}
+                aria-selected={m.id === sel}
+                aria-disabled={!m.available || undefined}
+                onClick={() => choose(m)}
+                title={m.note ?? title}
+                data-model={m.id}
+              >
+                <FavoriteStar active={f.isFavorite(m)} modelName={title} onToggle={() => f.toggleFavorite(m)} />
+                <button
+                  type="button"
+                  className="mc-main"
+                  disabled={!m.available}
+                  aria-label={genRowLabel(m, dupNames)}
+                  onClick={(e) => { e.stopPropagation(); choose(m); }}
+                >
+                  <ModelCard model={m} badges={badges} />
+                </button>
+                <span className="mc-r">
+                  <ChannelSwitch channels={channels} current={m} priceOf={(ch) => priceText(ch)} onPick={(ch) => choose(ch)} disabled={!m.available} />
+                  <span className={p ? "mk-price n" : "mk-price none"}>{p ?? "未定價"}</span>
                 </span>
                 {!m.available ? <span className="mk-why">{whyNode(m)}</span> : null}
-              </button>
+              </div>
             </Fragment>
           );
         })}
@@ -159,33 +186,19 @@ export function sameNames(models: { id: string; name?: string }[]): Set<string> 
   const seen = new Set<string>();
   const dup = new Set<string>();
   for (const m of models) {
-    const n = m.name ?? m.id;
+    const n = cleanModelName(m.name, m.id);
     if (seen.has(n)) dup.add(n);
     seen.add(n);
   }
   return dup;
 }
 
-/** 走哪條路：經 OpenRouter／某某直連 */
-export const viaText = (provider: string) => (provider === "openrouter" ? "經 OpenRouter" : `${PROVIDER_ZH[provider] ?? provider} 直連`);
-const PROVIDER_ZH: Record<string, string> = {
-  openai: "OpenAI",
-  google: "Google",
-  elevenlabs: "ElevenLabs",
-  kie: "kie.ai",
-  deepseek: "DeepSeek",
-  anthropic: "Anthropic",
-  xai: "xAI",
-  minimax: "MiniMax",
-  moonshot: "Moonshot",
-  zai: "Z.ai",
-  qwen: "Qwen",
-  mistral: "Mistral",
-};
+/** 走哪條路：經 OpenRouter／某某直連（委派至 modelDisplay 單一來源） */
+export const viaText = (provider: string) => channelLabel(provider);
 
 /** ModelList 一列的名字：模型名（同名的帶上走哪條路）＋關閉日／未整理／送不出的原因（目錄的英文備註留在 title 當補充） */
 export function genRowLabel(m: GenModel, dup?: Set<string>): string {
-  const name = m.name ?? m.id;
+  const name = cleanModelName(m.name, m.id);
   const dep = m.status === "deprecated" ? (m.shutdown ? `${m.shutdown} 關閉` : "即將關閉") : m.status === "discovered" ? "未整理" : null;
   return rowLabel(dup?.has(name) ? `${name}（${viaText(m.provider)}）` : name, [dep, !m.available && whyText(m)]);
 }

@@ -1,17 +1,24 @@
 #!/usr/bin/env node
 /**
- * OmniAPI Pass invite code admin CLI (zero external dependencies).
+ * OmniAPI Pass invite code & plan admin CLI (zero external dependencies).
  *
- * Wraps `npx wrangler kv key ...` so you can issue, inspect, top up, or revoke
- * trial invite codes in one command.
+ * Wraps `npx wrangler kv key ...` so you can issue, inspect, update, top up, or
+ * revoke trial invite codes and multi-modality Pass tickets in one command.
  *
  * Usage:
- *   node scripts/pass-admin.mjs create --budget 2 --label "小明試玩" --days 30 [--allow-video] [--dry-run]
+ *   node scripts/pass-admin.mjs create --budget 2 --label "小明試玩" --days 30
+ *     [--tier trial|creator|pro]
+ *     [--allow-speech] [--allow-transcription] [--allow-music] [--allow-video] [--allow-dispatch] [--allow-all]
+ *     [--modalities text,image,speech,...]
+ *     [--providers openrouter,openai,anthropic,... | *]
+ *     [--harnesses claude,codex,gemini,qwen,kimi,vibe,grok]
+ *     [--models id1,id2] [--code OMNI-...] [--dry-run]
+ *   node scripts/pass-admin.mjs update <CODE> [--allow-speech] [--allow-dispatch] [--providers *] ...
  *   node scripts/pass-admin.mjs list
- *   node scripts/pass-admin.mjs inspect OMNI-XXXX-XXXX
- *   node scripts/pass-admin.mjs topup OMNI-XXXX-XXXX --add 2
- *   node scripts/pass-admin.mjs revoke OMNI-XXXX-XXXX
- *   node scripts/pass-admin.mjs delete OMNI-XXXX-XXXX
+ *   node scripts/pass-admin.mjs inspect <CODE>
+ *   node scripts/pass-admin.mjs topup <CODE> --add 2
+ *   node scripts/pass-admin.mjs revoke <CODE>
+ *   node scripts/pass-admin.mjs delete <CODE>
  */
 
 import crypto from "node:crypto";
@@ -21,6 +28,32 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 
 const ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"; // omits 0/O/1/I
+export const ALL_MODALITIES = ["text", "image", "speech", "transcription", "music", "video", "dispatch"];
+export const ALL_HARNESSES = ["claude", "codex", "gemini", "qwen", "kimi", "vibe", "grok"];
+
+export const TIER_PRESETS = {
+  trial: {
+    modalities: ["text", "image"],
+    providers: ["openrouter"],
+    dispatch_harnesses: [],
+    default_budget: 2,
+    default_label: "朋友試玩券",
+  },
+  creator: {
+    modalities: ["text", "image", "speech", "transcription", "music", "video"],
+    providers: ["openrouter", "openai", "elevenlabs", "kie", "google"],
+    dispatch_harnesses: [],
+    default_budget: 10,
+    default_label: "創作者體驗券",
+  },
+  pro: {
+    modalities: [...ALL_MODALITIES],
+    providers: ["*"],
+    dispatch_harnesses: [...ALL_HARNESSES],
+    default_budget: 20,
+    default_label: "全通路方案券",
+  },
+};
 
 function randomBlock(len = 4) {
   const bytes = crypto.randomBytes(len);
@@ -33,6 +66,101 @@ function randomBlock(len = 4) {
 
 export function generateInviteCode(prefix = "OMNI") {
   return `${prefix.toUpperCase()}-${randomBlock(4)}-${randomBlock(4)}`;
+}
+
+function parseCsv(val) {
+  if (!val || val === true) return [];
+  return String(val)
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+export function buildRecordFromFlags(flags, existing = null) {
+  const tierKey = flags.tier ? String(flags.tier).trim().toLowerCase() : null;
+  if (tierKey && !TIER_PRESETS[tierKey]) {
+    throw new Error(`未知的方案等級 --tier ${tierKey}（支援：${Object.keys(TIER_PRESETS).join(", ")}）`);
+  }
+  const preset = tierKey ? TIER_PRESETS[tierKey] : null;
+
+  const modSet = new Set(
+    flags.modalities
+      ? parseCsv(flags.modalities).filter((m) => ALL_MODALITIES.includes(m))
+      : preset
+        ? preset.modalities
+        : existing?.modalities || ["text", "image"],
+  );
+  if (flags["allow-all"]) {
+    for (const m of ALL_MODALITIES) modSet.add(m);
+  }
+  if (flags["allow-speech"]) modSet.add("speech");
+  if (flags["allow-transcription"]) modSet.add("transcription");
+  if (flags["allow-music"]) modSet.add("music");
+  if (flags["allow-video"]) modSet.add("video");
+  if (flags["allow-dispatch"]) modSet.add("dispatch");
+
+  const modalities = ALL_MODALITIES.filter((m) => modSet.has(m));
+  if (!modalities.length) modalities.push("text", "image");
+
+  let providers;
+  if (flags.providers) {
+    providers = parseCsv(flags.providers).map((p) => p.toLowerCase());
+  } else if (flags["allow-all"]) {
+    providers = ["*"];
+  } else if (preset) {
+    providers = [...preset.providers];
+  } else if (existing?.providers) {
+    providers = [...existing.providers];
+  } else {
+    providers = ["openrouter"];
+  }
+
+  let dispatchHarnesses;
+  if (flags.harnesses) {
+    dispatchHarnesses = parseCsv(flags.harnesses)
+      .map((h) => h.toLowerCase())
+      .filter((h) => ALL_HARNESSES.includes(h));
+  } else if (flags["allow-all"] || flags["allow-dispatch"]) {
+    dispatchHarnesses = [...ALL_HARNESSES];
+  } else if (preset) {
+    dispatchHarnesses = [...preset.dispatch_harnesses];
+  } else if (existing?.dispatch_harnesses) {
+    dispatchHarnesses = [...existing.dispatch_harnesses];
+  } else {
+    dispatchHarnesses = [];
+  }
+
+  const allowedModels = flags.models
+    ? parseCsv(flags.models)
+    : existing?.allowed_models || [];
+
+  const budget = flags.budget !== undefined
+    ? Number(flags.budget)
+    : existing?.budget_usd ?? preset?.default_budget ?? 2;
+  if (!Number.isFinite(budget) || budget <= 0) {
+    throw new Error("--budget 必須是大於 0 的美金數字");
+  }
+
+  let expiresAt = existing?.expires_at ?? null;
+  if (flags.days !== undefined || !existing) {
+    const days = Number(flags.days ?? 30);
+    expiresAt = days > 0 ? new Date(Date.now() + days * 86400 * 1000).toISOString() : null;
+  }
+
+  return {
+    ...(existing || {}),
+    label: flags.label || existing?.label || preset?.default_label || "朋友試玩券",
+    budget_usd: budget,
+    spent_usd: existing?.spent_usd ?? 0,
+    modalities,
+    providers,
+    dispatch_harnesses: dispatchHarnesses,
+    allowed_models: allowedModels,
+    expires_at: expiresAt,
+    revoked: existing?.revoked ?? false,
+    created_at: existing?.created_at || new Date().toISOString(),
+    ...(existing ? { updated_at: new Date().toISOString() } : {}),
+  };
 }
 
 function parseArgs(argv) {
@@ -108,10 +236,15 @@ function main() {
   const dry = Boolean(flags["dry-run"]);
 
   if (!cmd || cmd === "-h" || cmd === "--help") {
-    console.log(`OmniAPI Pass 邀請碼管理工具
+    console.log(`OmniAPI Pass 邀請碼與方案管理工具
 
 用法：
-  node scripts/pass-admin.mjs create --budget 2 --label "朋友試玩" [--days 30] [--allow-video] [--code OMNI-...] [--dry-run]
+  node scripts/pass-admin.mjs create --budget 2 --label "朋友試玩" [--days 30]
+    [--tier trial|creator|pro]
+    [--allow-speech] [--allow-transcription] [--allow-music] [--allow-video] [--allow-dispatch] [--allow-all]
+    [--modalities text,image,speech,...] [--providers openrouter,openai,...|*] [--harnesses claude,codex,...]
+    [--models id1,id2] [--code OMNI-...] [--dry-run]
+  node scripts/pass-admin.mjs update <CODE> [--allow-speech] [--allow-dispatch] [--providers *] ...
   node scripts/pass-admin.mjs list
   node scripts/pass-admin.mjs inspect <CODE>
   node scripts/pass-admin.mjs topup <CODE> --add 2
@@ -140,35 +273,25 @@ function main() {
 
   if (cmd === "create") {
     const code = (flags.code || generateInviteCode(flags.prefix || "OMNI")).trim().toUpperCase();
-    const budget = Number(flags.budget ?? 2);
-    if (!Number.isFinite(budget) || budget <= 0) {
-      console.error("錯誤：--budget 必須是大於 0 的美金數字");
+    let record;
+    try {
+      record = buildRecordFromFlags(flags);
+    } catch (err) {
+      console.error(`錯誤：${err.message}`);
       process.exit(2);
     }
-    const days = Number(flags.days ?? 30);
-    const expiresAt = days > 0 ? new Date(Date.now() + days * 86400 * 1000).toISOString() : null;
-    const modalities = ["text", "image"];
-    if (flags["allow-video"]) modalities.push("video");
-    const allowedModels = flags.models ? String(flags.models).split(",").map((s) => s.trim()).filter(Boolean) : [];
-
-    const record = {
-      label: flags.label || "朋友試玩券",
-      budget_usd: budget,
-      spent_usd: 0,
-      modalities,
-      allowed_models: allowedModels,
-      expires_at: expiresAt,
-      revoked: false,
-      created_at: new Date().toISOString(),
-    };
 
     putKvJson(`pass:${code}`, record, flags, dry);
     console.log("\n已建立邀請碼：");
     console.log(`  邀請碼：${code}`);
     console.log(`  名稱  ：${record.label}`);
-    console.log(`  額度  ：$${budget.toFixed(2)} USD`);
-    console.log(`  模態  ：${modalities.join(", ")}`);
-    console.log(`  效期  ：${expiresAt || "無期限"}`);
+    console.log(`  額度  ：$${record.budget_usd.toFixed(2)} USD`);
+    console.log(`  模態  ：${record.modalities.join(", ")}`);
+    console.log(`  供應商：${record.providers.join(", ")}`);
+    if (record.dispatch_harnesses.length) {
+      console.log(`  派工  ：${record.dispatch_harnesses.join(", ")}`);
+    }
+    console.log(`  效期  ：${record.expires_at || "無期限"}`);
     return;
   }
 
@@ -190,6 +313,21 @@ function main() {
   if (cmd === "delete") {
     runWrangler(["kv", "key", "delete", "--binding", "PASS_KV", ...kvScopeFlags(flags), key], dry);
     console.log(`已刪除邀請碼 ${code}`);
+    return;
+  }
+
+  if (cmd === "update") {
+    const res = runWrangler(["kv", "key", "get", "--binding", "PASS_KV", ...kvScopeFlags(flags), key], dry);
+    const cur = dry ? { label: "dry-run", budget_usd: 2, spent_usd: 0, modalities: ["text", "image"] } : JSON.parse(res.stdout);
+    let next;
+    try {
+      next = buildRecordFromFlags(flags, cur);
+    } catch (err) {
+      console.error(`錯誤：${err.message}`);
+      process.exit(2);
+    }
+    putKvJson(key, next, flags, dry);
+    console.log(`已更新 ${code}：模態 [${next.modalities.join(", ")}]、供應商 [${next.providers.join(", ")}]`);
     return;
   }
 

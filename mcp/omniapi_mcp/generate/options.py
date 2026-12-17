@@ -59,22 +59,22 @@ async def _music_models(ctx: Any) -> set[str]:
 
 
 async def _transcript_models(ctx: Any) -> set[str]:
+    if hasattr(ctx.transcription_tool, "available_models"):
+        return set(ctx.transcription_tool.available_models())
     provider = getattr(ctx.transcription_tool, "_provider", None)
     return set(provider.get_supported_models()) if provider is not None else set()
 
 
 async def _video_models(ctx: Any) -> set[str]:
-    """1.4-M3: every video model on OpenRouter's roster that makes video and is
-    not closed, once the OpenRouter key is set (or OmniAPI Pass unlocks video);
-    1.4-M5: Gemini Omni (a curated Google video row) once the Google key is set."""
-    from ..config.pass_channel import is_pass_usable
+    """1.4-M3 → 1.6-M5: every video model on OpenRouter's roster (or Gemini Omni)
+    that makes video and is not closed, once its BYOK key is set OR Pass covers it."""
+    from ..config.pass_channel import pass_model_callable
 
-    pass_video = is_pass_usable(ctx.settings, "video")
     out: set[str] = set()
     for e in catalog.models(modality="video"):
         route = e.video_route
         if route and e.implemented and e.online is not False:
-            if provider_configured(ctx.settings, route) or (route == "openrouter" and pass_video):
+            if provider_configured(ctx.settings, route) or pass_model_callable(e, ctx.settings):
                 out.add(e.id)
     return out
 
@@ -115,16 +115,17 @@ async def models_for(ctx: Any, kind: str) -> list[dict[str, Any]]:
     * ``retired``         — (video) the vendor closed it; listed so it is not a mystery where it went
     """
     can_call = await callable_models(ctx, kind)
-    from ..config.pass_channel import is_pass_usable, pass_synthetic_models
+    from ..config.pass_channel import is_pass_usable, pass_model_callable, pass_synthetic_models
 
-    pass_img = kind == "image" and is_pass_usable(ctx.settings, "image")
-    pass_vid = kind == "video" and is_pass_usable(ctx.settings, "video")
+    mod = MODALITY[kind]
+    pass_kind = is_pass_usable(ctx.settings, mod)
     out = []
     seen_ids: set[str] = set()
     # a closed video model stays on the list (struck out on the page) rather than vanishing
-    for entry in catalog.models(modality=MODALITY[kind], include_retired=kind == "video"):
+    for entry in catalog.models(modality=mod, include_retired=kind == "video"):
         row = entry.to_dict()
         seen_ids.add(entry.id)
+        by_pass = pass_kind and pass_model_callable(entry, ctx.settings)
         reason: Optional[dict[str, Any]] = None
         if entry.via_openrouter_image and not entry.implemented:
             reason = {"reason": "not_implemented"}  # SVG-only, or nobody serves it: not even the sandbox offers it
@@ -135,25 +136,26 @@ async def models_for(ctx: Any, kind: str) -> list[dict[str, Any]]:
             # stand-in answers for both. Anything else on the list is known, not callable.
             reason = {"reason": "not_implemented"}
         elif _sandbox():
-            pass  # stand-in generators answer for every model
+            if by_pass:
+                row["via_pass"] = True
         elif offline():
-            if entry.id in can_call and (pass_img or pass_vid):
+            if by_pass:
                 row["via_pass"] = True
             else:
                 reason = {"reason": "offline"}
-        elif entry.id not in can_call:
+        elif entry.id not in can_call and not by_pass:
             if not entry.implemented or provider_configured(ctx.settings, entry.provider):
                 reason = {"reason": "not_implemented"}
             else:
                 reason = {"reason": "missing_key", "env": _PROVIDER_KEY.get(entry.provider, ("", None))[1]}
-        elif (pass_img and entry.provider == "openrouter") or (pass_vid and entry.video_route == "openrouter"):
+        elif by_pass:
             row["via_pass"] = True
         row["available"] = reason is None
         if reason:
             row["unavailable"] = reason
         out.append(row)
-    if pass_img:
-        for synth in pass_synthetic_models(ctx.settings).get("image") or []:
+    if pass_kind:
+        for synth in pass_synthetic_models(ctx.settings).get(mod) or []:
             if synth["id"] not in seen_ids:
                 out.insert(0, {**synth, "available": True})
     return out
@@ -254,11 +256,27 @@ def video_extras(ctx: Any) -> dict[str, Any]:
 def _default_model(ctx: Any, kind: str, models: list[dict[str, Any]]) -> Optional[str]:
     """The configured default (settings.json / env), then the tool's own,
     when usable; else the first usable one."""
-    from ..config.pass_channel import resolve_pass_image_model
+    from ..config.pass_channel import (
+        resolve_pass_image_model,
+        resolve_pass_music_route,
+        resolve_pass_speech_route,
+        resolve_pass_transcription_route,
+    )
     from ..config.user_settings import default_model
 
     usable = [m["id"] for m in models if m["available"]]
-    pass_pref = resolve_pass_image_model(None, ctx.settings) if kind == "image" else None
+    pass_pref: Optional[str] = None
+    if kind == "image":
+        pass_pref = resolve_pass_image_model(None, ctx.settings)
+    elif kind == "speech":
+        r = resolve_pass_speech_route(None, ctx.settings)
+        pass_pref = r[0] if r else None
+    elif kind == "transcript":
+        r = resolve_pass_transcription_route(None, ctx.settings)
+        pass_pref = r[0] if r else None
+    elif kind == "music":
+        r = resolve_pass_music_route(None, ctx.settings)
+        pass_pref = r[0] if r else None
     candidates = [pass_pref, default_model(ctx.settings, kind), _TOOL_DEFAULT[kind](ctx)]
     for preferred in candidates:
         if preferred and preferred in usable:

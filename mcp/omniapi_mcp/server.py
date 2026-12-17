@@ -328,9 +328,10 @@ async def _is_video_job(server_ctx: Any, gid: str) -> bool:
 @mcp.tool(
     title="Run Agent",
     description=(
-        "Dispatch a task to a headless coding agent (the vendor's own harness: "
-        "Claude Code for Claude/DeepSeek/OpenRouter models, Codex CLI for OpenAI, "
-        "Gemini CLI for Google) with Read/Write/Edit/Bash tools in a working "
+        "Dispatch a task to a headless coding agent (vendor's own official harness with smart Claude Code fallback: "
+        "Claude Code for Claude/DeepSeek/MiniMax/Z.ai/OpenRouter & fallback for Qwen/Moonshot, "
+        "Codex CLI for OpenAI, Gemini CLI for Google, Qwen Code for Qwen, Kimi Code for Moonshot, "
+        "Mistral Vibe for Mistral, Grok Build for xAI) with Read/Write/Edit/Bash tools in a working "
         "directory. Returns immediately with a run_id — the agent keeps working in "
         "the background; poll get_run(run_id) for events and the final report. "
         "Use model tiers: cheap (default) / standard / strong — which model each "
@@ -349,7 +350,7 @@ async def run_agent(
     title: Optional[str] = Field(default=None, description="Short title for the board (defaults to the first 40 chars of the task)."),
     yolo: bool = Field(default=False, description="Skip all permission prompts / sandbox (only for trusted mechanical tasks). Default: acceptEdits + Bash/WebFetch/search allowed."),
     search: bool = Field(default=True, description="Attach web search MCP servers (DuckDuckGo + Tavily) — claude harness only."),
-    harness: Optional[str] = Field(default=None, description="Force a harness: claude | codex | gemini. Default routes by model's provider."),
+    harness: Optional[str] = Field(default=None, description="Force a harness: claude | codex | gemini | qwen | kimi | vibe | grok. Default routes by model's provider with smart Claude Code fallback."),
     max_turns: Optional[int] = Field(default=None, ge=1, description="Cap agentic turns."),
     resume_run_id: Optional[str] = Field(default=None, description="Continue this earlier run's session; task becomes the follow-up message."),
     dispatcher: Optional[str] = Field(default=None, description="Who dispatched (e.g. the Claude Code conversation title) — shown on the board."),

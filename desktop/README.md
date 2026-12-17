@@ -13,7 +13,7 @@ How to install and use it as a user: the root [README](../README.md) (install) a
 
 - **Tray icon** — the picture says how the service is: paper tile with the overprinted "O" = up,
   yellow = starting, red = not answering (being restarted), red "!" = gave up. Tooltip and the
-  first menu line say it in words. Left click opens the dashboard. Menu: 開啟看板 / 重啟服務 /
+  first menu line say it in words. Left click opens the workspace. Menu: 開啟 OmniAPI / 重啟服務 /
   開機時啟動 (check) / 開啟紀錄資料夾 / 結束; plus 有新版 vX.Y.Z（開啟下載頁） when there is one.
 - **Window** — built when needed, X really closes it (the WebView2 processes go away; the shell
   stays in the tray). Size and position are remembered (`%APPDATA%\com.kosa.omniapi\window.json`);

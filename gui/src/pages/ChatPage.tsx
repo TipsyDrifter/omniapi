@@ -2,13 +2,19 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties, type Keyb
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ChatList, ChatView, NewChat, preloadMarkdown } from "@/components/chat";
 import PassBanner from "@/components/PassBanner";
+import { useSidebarShortcut } from "@/components/SidebarToggle";
+import { useTier } from "@/lib/rwd";
 import { loadChats, selectChatDeleted, useChat } from "@/store/chat";
-import { clampChatSideWidth, DEFAULT_CHAT_SIDE_WIDTH, MAX_CHAT_SIDE_WIDTH, MIN_CHAT_SIDE_WIDTH, readChatSideWidth, saveChatSideWidth } from "@/themes";
+import { clampChatSideWidth, DEFAULT_CHAT_SIDE_WIDTH, MAX_CHAT_SIDE_WIDTH, MIN_CHAT_SIDE_WIDTH, readChatSideWidth, saveChatSideWidth, useSideCollapsed } from "@/themes";
 
 /* 聊天 `/chat`、`/chat/:id`：兩欄＋可拖曳分隔線（記住使用者偏好的左欄寬度）。
    左＝對話清單（欄內捲）；右＝對話（表頭＋訊息區內捲＋貼底輸入列）或空白新對話。整頁不出現直向捲軸。
    開著的對話被刪掉：換到清單裡的下一筆，清單空了就回空白新對話。 */
 export default function ChatPage() {
+  useSidebarShortcut();
+  const tier = useTier();
+  const [collapsed] = useSideCollapsed();
+  const sideHidden = collapsed && tier !== "s";
   const { id } = useParams();
   const [params] = useSearchParams();
   const navigate = useNavigate();
@@ -78,7 +84,11 @@ export default function ChatPage() {
   const thread = !!id || params.has("new");
   const style = { "--chat-side-w": `${sideW}px` } as CSSProperties;
   return (
-    <section ref={secRef} className={`chatpage wrap${thread ? " is-thread" : ""}${dragging ? " is-resizing" : ""}`} style={style}>
+    <section
+      ref={secRef}
+      className={`chatpage wrap${thread ? " is-thread" : ""}${sideHidden ? " is-collapsed" : ""}${dragging ? " is-resizing" : ""}`}
+      style={style}
+    >
       <ChatList activeId={id} error={listErr} />
       <div
         className="chat-resizer"

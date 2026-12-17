@@ -15,7 +15,10 @@ import { dt, usd } from "@/lib/format";
 import { acceptProposal, declineProposal } from "@/store/chat";
 import { cancelGeneration, loadOptions, setDraft, useMake } from "@/store/make";
 import { AudioPlayer, Glyph, basisText, errMsg, genRowLabel, rowLabel, sameNames, useEstimate, useNow } from "@/components/make/bits";
-import { IMAGE_CAPS, ModelFilterBar, RankBadge, VendorHead, needsFilterBar, useModelFilter } from "@/components/ModelFilterBar";
+import { ChannelSwitch, FavoriteStar, ModelCard } from "@/components/ModelCard";
+import { IMAGE_CAPS, ModelFilterBar, VendorHead, needsFilterBar, useModelFilter } from "@/components/ModelFilterBar";
+import { cleanModelName } from "@/lib/modelDisplay";
+import { recordRecentModel } from "@/store/settings";
 import { fmtBytes, mmss, msShort, priceText } from "@/components/make/draft";
 import { ERROR_TEXT } from "@/components/make/Tray";
 import { ImageViewer } from "@/components/works/Lightbox";
@@ -445,6 +448,7 @@ function ModelMenu({ opts, kind, model, recommended, recTag, archived, onPick, a
   useEffect(() => {
     if (!pop) return;
     const down = (e: MouseEvent) => {
+      if ((e.target as HTMLElement | null)?.closest?.(".mc-chanpop")) return;
       if (ref.current && !ref.current.contains(e.target as Node)) setPop(false);
     };
     const esc = (e: KeyboardEvent) => e.key === "Escape" && setPop(false);
@@ -461,8 +465,8 @@ function ModelMenu({ opts, kind, model, recommended, recTag, archived, onPick, a
   return (
     <div className="gp-mwrap" ref={ref}>
       <button type="button" className="gp-mbtn" aria-expanded={pop} aria-haspopup="listbox" onClick={() => setPop((o) => !o)} disabled={archived}>
-        <span className="code">{model ?? "預設模型"}</span>
-        {entry?.name ? <span className="gp-mname">{entry.name}</span> : null}
+        <span className="mc-chosen-name">{entry ? cleanModelName(entry.name, entry.id) : model ?? "預設模型"}</span>
+        {entry ? <span className="code gp-mname">{entry.id}</span> : null}
         <span className={price ? "gp-mprice n" : "gp-mname"}>{price ?? "未定價"}</span>
         <span className="cs-car" aria-hidden="true">
           {pop ? "▴" : "▾"}
@@ -492,6 +496,10 @@ function PopList({ list, kind, model, recommended, recTag, loading, onPick }: { 
   const rec = recommended ? list.find((m) => m.id === recommended) : undefined;
   const rows = rec && !f.shown.includes(rec) ? [rec, ...f.shown] : f.shown;
   const dup = sameNames(list);
+  const choose = (m: GenModel) => {
+    void recordRecentModel(m);
+    onPick(m.id);
+  };
   return (
     <>
       {needsFilterBar(list) ? <ModelFilterBar f={f} placeholder="搜尋模型 id、名稱、原廠" autoFocus vendorFold={4} /> : null}
@@ -499,21 +507,35 @@ function PopList({ list, kind, model, recommended, recTag, loading, onPick }: { 
         {rows.map((m, i) => {
           const pt = priceText(m);
           const head = rec && rows[0] === rec && i === 0 && !f.shown.includes(rec) ? null : f.head(rows, i);
+          const channels = !f.all ? f.usableChannelsOf(m) : [];
+          const title = cleanModelName(m.name, m.id);
           return (
-            <Fragment key={m.id}>
+            <Fragment key={`${m.provider}/${m.id}`}>
               {head ? <VendorHead label={head.label} count={head.count} /> : null}
-              <button type="button" role="option" className="mk-mrow" aria-selected={m.id === model} onClick={() => onPick(m.id)} aria-label={rowLabel(genRowLabel(m, dup), [m.id === recommended && recTag])}>
-                <span className="mf-id">
-                  <span className="code">{m.id}</span>
-                  <RankBadge m={m} />
+              <div
+                role="option"
+                className="mk-mrow mc-row"
+                aria-selected={m.id === model}
+                onClick={() => choose(m)}
+                data-model={m.id}
+              >
+                <FavoriteStar active={f.isFavorite(m)} modelName={title} onToggle={() => f.toggleFavorite(m)} />
+                <button
+                  type="button"
+                  className="mc-main"
+                  aria-label={rowLabel(genRowLabel(m, dup), [m.id === recommended && recTag])}
+                  onClick={(e) => { e.stopPropagation(); choose(m); }}
+                >
+                  <ModelCard
+                    model={m}
+                    badges={m.id === recommended ? <span className="dp-tag">{recTag}</span> : null}
+                  />
+                </button>
+                <span className="mc-r">
+                  <ChannelSwitch channels={channels} current={m} priceOf={(ch) => priceText(ch)} onPick={(ch) => choose(ch)} />
+                  <span className={pt ? "mk-price n" : "mk-price none"}>{pt ?? "未定價"}</span>
                 </span>
-                {m.id === recommended ? <span className="dp-tag">{recTag}</span> : <span />}
-                <span className={pt ? "mk-price n" : "mk-price none"}>{pt ?? "未定價"}</span>
-                <span className="mk-prov">
-                  {m.provider}
-                  {m.name ? ` · ${m.name}` : ""}
-                </span>
-              </button>
+              </div>
             </Fragment>
           );
         })}

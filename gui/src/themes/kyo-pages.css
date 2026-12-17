@@ -406,6 +406,25 @@ html.deep[data-style="kyo"] .ctxbar {
   background: var(--paper-deep);
   box-shadow: inset 0 1px 0 var(--ink-45), inset 0 -1px 0 var(--ink-45);
 }
+[data-style="kyo"] .mc-star.on {
+  color: var(--kaki-dot);
+}
+[data-style="kyo"] .mc-chanbtn {
+  border: 1px solid var(--ink-25);
+  background: transparent;
+}
+[data-style="kyo"] .mc-chanbtn:hover:not(:disabled),
+[data-style="kyo"] .mc-chanbtn[aria-expanded="true"] {
+  border-color: var(--ink-45);
+  background: var(--paper-deep);
+}
+[data-style="kyo"] .mc-chanpop {
+  border: 1px solid var(--ink-45);
+  box-shadow: none;
+}
+[data-style="kyo"] .mc-chanopt {
+  border-bottom: 1px solid var(--ink-12);
+}
 [data-style="kyo"] .dp-vendors button {
   border: 0;
   border-bottom: 1.5px solid transparent;
@@ -664,26 +683,34 @@ html.deep[data-style="kyo"] .ctxbar {
    ===================================================================== */
 
 @media (min-width: 760px) {
-  [data-style="kyo"] .chatpage {
+  [data-style="kyo"] .chatpage,
+  [data-style="kyo"] .dw-page {
     grid-template-columns: clamp(220px, var(--chat-side-w, 300px), 46vw) 28px minmax(0, 1fr);
     column-gap: 0;
   }
-  [data-style="kyo"] .chat-side {
+  [data-style="kyo"] .dw-page {
+    grid-template-columns: clamp(230px, var(--dw-side-w, 310px), 46vw) 28px minmax(0, 1fr);
+  }
+  [data-style="kyo"] .chat-side,
+  [data-style="kyo"] .dw-side {
     padding-right: 4px;
     border-right: 0;
   }
 }
 
-[data-style="kyo"] .chat-sechead {
+[data-style="kyo"] .chat-sechead,
+[data-style="kyo"] .dw-sechead {
   border-bottom: 1px solid var(--ink-25);
   padding-bottom: 10px;
   margin-bottom: 4px;
 }
-[data-style="kyo"] .chat-sechead > .zh {
+[data-style="kyo"] .chat-sechead > .zh,
+[data-style="kyo"] .dw-sechead > .zh {
   font-size: 18px;
   letter-spacing: 0.18em;
 }
-[data-style="kyo"] .chat-new {
+[data-style="kyo"] .chat-new,
+[data-style="kyo"] .dw-new {
   border: 0;
   border-bottom: 1px solid var(--ink-45);
   padding: 2px 2px;
@@ -694,24 +721,57 @@ html.deep[data-style="kyo"] .ctxbar {
   color: var(--accent-calm);
   background: transparent;
 }
-[data-style="kyo"] .chat-new:hover {
+[data-style="kyo"] .chat-new:hover,
+[data-style="kyo"] .dw-new:hover {
   color: var(--ink);
   border-bottom-color: var(--ink);
+  box-shadow: none;
 }
-[data-style="kyo"] .ci {
+[data-style="kyo"] .dw-new[aria-current] {
+  background: transparent;
+  color: var(--ink);
+  border-bottom: 2px solid var(--kaki-dot);
+}
+[data-style="kyo"] .dw-filter {
+  border-bottom: 1px solid var(--ink-12);
+}
+[data-style="kyo"] .dw-ftabs button {
+  border: 0;
+  border-bottom: 1px solid transparent;
+  padding: 2px 6px;
+  font-family: var(--font-sans);
+  font-weight: 500;
+}
+[data-style="kyo"] .dw-ftabs button[aria-pressed="true"] {
+  background: transparent;
+  border-bottom-color: var(--kaki-dot);
+  font-weight: 700;
+}
+[data-style="kyo"] .dw-sec {
+  background: var(--paper);
+  border-bottom: 1px solid var(--ink-12);
+  font-family: var(--font-kai);
+  letter-spacing: 0.14em;
+  padding: 6px 8px 4px;
+}
+[data-style="kyo"] .ci,
+[data-style="kyo"] .dw-item {
   position: relative;
   padding: 11px 10px 10px 8px;
   border-bottom: 1px solid var(--ink-12);
 }
-[data-style="kyo"] .ci[aria-current] {
+[data-style="kyo"] .ci[aria-current],
+[data-style="kyo"] .dw-item[aria-current] {
   background: var(--paper-deep);
   box-shadow: none;
   border-bottom-color: var(--ink-12);
 }
-[data-style="kyo"] .ci[aria-current] .ci-title {
+[data-style="kyo"] .ci[aria-current] .ci-title,
+[data-style="kyo"] .dw-item[aria-current] .dw-item-title {
   padding-right: 14px;
 }
-[data-style="kyo"] .ci[aria-current]::after {
+[data-style="kyo"] .ci[aria-current]::after,
+[data-style="kyo"] .dw-item[aria-current]::after {
   content: "";
   position: absolute;
   right: 10px;
@@ -721,9 +781,45 @@ html.deep[data-style="kyo"] .ctxbar {
   border-radius: 50%;
   background: var(--kaki-dot);
 }
-[data-style="kyo"] .ci-title {
+[data-style="kyo"] .ci-title,
+[data-style="kyo"] .dw-item-title {
   font-weight: 600;
   font-size: 15px;
+}
+[data-style="kyo"] .dw-hmark {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  border: 0;
+}
+[data-style="kyo"] .dw-badge {
+  border-width: 1px;
+  border-color: var(--ink-25);
+  font-family: var(--font-sans);
+  font-weight: 600;
+}
+[data-style="kyo"] .dw-badge.err {
+  background: var(--seal-bg);
+  color: var(--seal-fg);
+  border-color: var(--seal-bg);
+}
+[data-style="kyo"] .dw-detail,
+[data-style="kyo"] .dw-compose-wrap {
+  border-top: 0;
+}
+[data-style="kyo"] .dw-head {
+  border-bottom: 1px solid var(--ink-25);
+  padding-top: 2px;
+}
+[data-style="kyo"] .dw-head-title {
+  font-family: var(--font-display);
+  font-size: 19px;
+  letter-spacing: 0.05em;
+}
+[data-style="kyo"] .dw-drawer {
+  border: 0;
+  border-top: 1px solid var(--ink-25);
+  border-bottom: 1px solid var(--ink-25);
 }
 
 /* 右側置中書頁欄寬（表頭維持全寬，內文與輸入區跟隨 --chat-measure） */
@@ -1161,15 +1257,12 @@ html.deep[data-style="kyo"] .ctxbar {
 [data-style="kyo"] .dp-tiers button:last-child[aria-pressed="true"] {
   border-right: 0;
 }
-[data-style="kyo"] .dp-hopts button {
-  border: 1px solid var(--ink-25);
-  padding: 8px 11px;
-}
-[data-style="kyo"] .dp-hopts button[aria-checked="true"] {
-  border: 1px solid var(--ink);
-  padding: 8px 11px;
+[data-style="kyo"] .dp-hbar {
+  border: 1px solid var(--ink-12);
   background: var(--paper-deep);
-  box-shadow: none;
+}
+[data-style="kyo"] .dp-hpop {
+  border: 1px solid var(--ink-25);
 }
 [data-style="kyo"] .dp-prow,
 [data-style="kyo"] .dp-chosen {
@@ -1368,20 +1461,13 @@ html.deep[data-style="kyo"] .ctxbar {
 [data-style="kyo"] .ml-live,
 [data-style="kyo"] .mp-alert,
 [data-style="kyo"] .mf-inline,
-[data-style="kyo"] .aa-panel,
 [data-style="kyo"] .tl-job {
   border: 1px solid var(--ink-25);
 }
-[data-style="kyo"] .aa-head,
 [data-style="kyo"] .ce-title {
   border-bottom: 1px solid var(--ink-25);
 }
-[data-style="kyo"] .aa-front {
-  border-left: 1px solid var(--ink-25);
-}
-[data-style="kyo"] .aa-frow,
 [data-style="kyo"] .ce-opts button,
-[data-style="kyo"] .aa-readout,
 [data-style="kyo"] .aa-curve,
 [data-style="kyo"] .dp-effort {
   border-color: var(--ink-12);
@@ -1631,3 +1717,218 @@ html.deep[data-style="kyo"] .ctxbar {
 [data-style="kyo"] .byok-list { border-top: 1px solid var(--ink-25); }
 [data-style="kyo"] .byok-row { border-bottom: 1px solid var(--ink-12); }
 [data-style="kyo"] .byok-body { border-top: 1px solid var(--ink-12); }
+
+/* =====================================================================
+   九、D94 獨立置中首頁、側欄收合與和紙尺牘工單題箋（京・霜月純正母語）
+   · 執行中指示器（.drum）：退去孔版機械印刷滾筒，化為緩慢明暗呼吸的熟柿朱點
+   · 首頁原稿箋（.sc-card）與工單聯（.job-stub）：退去四邊盒框與打孔齒痕，以通透和紙配上下細絹橫線組版
+   ===================================================================== */
+
+@keyframes kyo-breathe {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.34; transform: scale(0.84); }
+}
+[data-style="kyo"] .drum {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--kaki-dot);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--kaki-dot) 22%, transparent);
+  animation: kyo-breathe 2.4s ease-in-out infinite;
+}
+[data-style="kyo"] .drum.stop {
+  animation: none;
+  box-shadow: none;
+  background: var(--ink-45);
+}
+
+@media (min-width: 760px) {
+  [data-style="kyo"] .chatpage.is-collapsed,
+  [data-style="kyo"] .dw-page.is-collapsed {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+[data-style="kyo"] .rail-btn {
+  border: 0;
+  background: transparent;
+  color: var(--ink-70);
+}
+[data-style="kyo"] .rail-btn:hover {
+  background: var(--paper-deep);
+  color: var(--ink);
+}
+[data-style="kyo"] .rail-plus {
+  border: 0;
+  border-bottom: 1px solid var(--ink-45);
+  background: transparent;
+  padding: 2px 3px;
+  height: auto;
+  font-family: var(--font-kai);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--accent-calm);
+}
+[data-style="kyo"] .rail-plus:hover {
+  box-shadow: none;
+  background: transparent;
+  color: var(--ink);
+  border-bottom-color: var(--ink);
+}
+[data-style="kyo"] .chat-filter {
+  border-bottom: 1px solid var(--ink-12);
+}
+[data-style="kyo"] .dw-item.is-live[aria-current],
+[data-style="kyo"] .ci.is-live[aria-current] {
+  box-shadow: none;
+}
+
+/* 首頁與原地起手原稿箋 */
+[data-style="kyo"] .home-title {
+  font-family: var(--font-display);
+  font-size: 25px;
+  letter-spacing: 0.06em;
+}
+[data-style="kyo"] .home-live-bar {
+  background: transparent;
+  border: 0;
+  border-top: 1px solid var(--ink-25);
+  border-bottom: 1px solid var(--ink-25);
+  box-shadow: none;
+  padding: 9px 4px;
+}
+[data-style="kyo"] .home-live-bar:hover {
+  background: var(--paper-deep);
+  box-shadow: none;
+}
+
+[data-style="kyo"] .sc-card {
+  background: transparent;
+  border: 0;
+  border-top: 1.5px solid var(--ink);
+  border-bottom: 1px solid var(--ink-45);
+  box-shadow: none;
+}
+[data-style="kyo"] .sc-top {
+  background: transparent;
+  border-bottom: 1px solid var(--ink-25);
+  padding: 9px 4px;
+}
+[data-style="kyo"] .sc-modes {
+  border: 0;
+  background: transparent;
+  gap: 16px;
+}
+[data-style="kyo"] .sc-mode-tab {
+  border: 0;
+  border-bottom: 2px solid transparent;
+  padding: 3px 2px;
+  background: transparent;
+  letter-spacing: 0.08em;
+}
+[data-style="kyo"] .sc-mode-tab + .sc-mode-tab {
+  border-left: 0;
+}
+[data-style="kyo"] .sc-mode-tab:hover:not([aria-selected="true"]) {
+  background: transparent;
+  color: var(--ink);
+}
+[data-style="kyo"] .sc-mode-tab[aria-selected="true"] {
+  background: transparent;
+  color: var(--ink);
+  border-bottom-color: var(--kaki-dot);
+}
+[data-style="kyo"] .sc-dp-ctx {
+  padding: 9px 4px 7px;
+}
+[data-style="kyo"] .sc-cwd-btn,
+[data-style="kyo"] .sc-model-btn,
+[data-style="kyo"] .sc-pill,
+[data-style="kyo"] .sc-opt-btn {
+  border-width: 1px;
+  border-color: var(--ink-25);
+}
+[data-style="kyo"] .sc-perf {
+  height: 1px;
+  background: var(--ink-12);
+}
+[data-style="kyo"] .sc-perf::before {
+  content: none;
+}
+[data-style="kyo"] .sc-drawer,
+[data-style="kyo"] .sc-pop {
+  border: 0;
+  border-top: 1px solid var(--ink-25);
+  border-bottom: 1px solid var(--ink-25);
+  box-shadow: none;
+  margin-left: 0;
+  margin-right: 0;
+}
+[data-style="kyo"] .sc-input-wrap {
+  padding: 14px 6px 10px;
+}
+[data-style="kyo"] .sc-foot {
+  padding: 10px 4px 12px;
+  border-top: 1px solid var(--ink-25);
+}
+
+/* 派工頂端「和紙尺牘題箋」（無外框、無打孔、無工坊條碼） */
+[data-style="kyo"] .job-stub,
+[data-style="kyo"] .job-stub.is-live {
+  background: transparent;
+  border: 0;
+  border-top: 1.5px solid var(--ink);
+  border-bottom: 1px solid var(--ink-25);
+  box-shadow: none;
+}
+[data-style="kyo"] .js-top {
+  padding: 10px 4px 8px;
+}
+[data-style="kyo"] .js-status,
+[data-style="kyo"] .js-status.is-live {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  transform: none;
+  font-family: var(--font-kai);
+  color: var(--ink-70);
+}
+[data-style="kyo"] .js-status.is-live {
+  color: var(--kaki-dot);
+}
+[data-style="kyo"] .js-status.is-err {
+  padding: 1px 7px;
+  background: var(--seal-bg);
+  color: var(--seal-fg);
+}
+[data-style="kyo"] .js-metrics strong {
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-weight: 600;
+}
+[data-style="kyo"] .js-metrics strong.cost {
+  color: var(--accent-num);
+}
+[data-style="kyo"] .js-perf {
+  height: 1px;
+  background: var(--ink-12);
+}
+[data-style="kyo"] .js-perf::before {
+  content: none;
+}
+[data-style="kyo"] .js-bot {
+  padding: 7px 4px 9px;
+}
+[data-style="kyo"] .js-mini-strip {
+  display: none;
+}
+[data-style="kyo"] .js-ev-text {
+  display: inline;
+}
+[data-style="kyo"] .js-drawer {
+  border-top: 1px solid var(--ink-12);
+  padding: 8px 4px 10px;
+}

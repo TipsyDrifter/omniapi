@@ -204,12 +204,11 @@
   transform: none;
 }
 
-/* 2. 關閉孔版滾筒紙色遮罩動畫與印章蓋下動畫 */
+/* 2. 關閉孔版滾筒紙色遮罩動畫與印章蓋下動畫（.drum 交由 kyo-pages 與 studio-pages 轉換為各自主題專屬動態指示器） */
 :is([data-style="kyo"], [data-style="studio"]) :is(
   .ev::after,
   .resultcard::after,
   .dt::after,
-  .drum,
   .perf::before,
   .vd-perf::before,
   .ledger::before,
@@ -289,7 +288,7 @@
   .sx-h > .la,
   .wk-blk h4 > .lbl,
   .mf-g h5 > small,
-  .mk-tray-h > .lbl,
+  .mk-tray-h .lbl,
   .vd-ok-h > .lbl,
   .mk-pk > small,
   .gp-k > small,

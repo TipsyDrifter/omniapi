@@ -1,8 +1,8 @@
-/* 出件口（生成頁右欄）：最近的生成工作，跨四種模態，新到舊。
+/* 出件口（生成頁右欄）：專注顯示當前模態於本次工作階段送出或執行中的生成工作，新到舊，方便連續微調比稿。
    進行中＝紙底墨框＋滾筒＋已等 mm:ss（音樂另配 0–4 分鐘刻度尺）；做好＝成品＋動作；失敗＝墨底反白章＋斜紋＋人話＋原始訊息。 */
 import { useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import type { Artifact, Generation } from "@/api/types";
+import type { Artifact, GenKind, Generation } from "@/api/types";
 import { dt, usd } from "@/lib/format";
 import { mediaOf } from "@/lib/modalities";
 import { cancelGeneration, dismissGeneration, isRunning, setDraft, startGeneration, useMake } from "@/store/make";
@@ -25,18 +25,29 @@ export const ERROR_TEXT: Record<string, string> = {
   other: "生成失敗（見下面的原始訊息）",
 };
 
-export function Tray({ ids }: { ids: string[] }) {
+export function Tray({ kind, ids, onCollapse }: { kind: GenKind; ids: string[]; onCollapse: () => void }) {
   const gens = useMake((s) => ids.map((id) => s.gens[id]));
   const anyRunning = gens.some(isRunning);
   const now = useNow(anyRunning);
+  const wallHref = `/works?kind=${kind === "music" ? "music,lyrics" : kind}`;
   return (
-    <aside className="mk-tray" aria-label="出件">
+    <aside className="mk-tray" aria-label={`本次${KIND_META[kind].zh}出件`}>
       <div className="mk-tray-h">
-        <span className="lbl">OUT</span>
-        <b>出件</b>
-        <span className="mk-tray-n">
-          最近 <span className="n">{gens.length}</span> 件
-        </span>
+        <div className="mk-tray-top">
+          <span className="lbl">OUT</span>
+          <b>本次{KIND_META[kind].zh}出件</b>
+          <span className="mk-tray-n">
+            <span className="n">{gens.length}</span> 件
+          </span>
+        </div>
+        <div className="mk-tray-tools">
+          <Link className="mk-tray-wall" to={wallHref}>
+            去作品牆 →
+          </Link>
+          <button type="button" className="mk-mini mk-tray-fold" onClick={onCollapse} title="收起出件口，將全部寬度還給表單">
+            收起
+          </button>
+        </div>
       </div>
       {gens.map((g) => (g ? g.kind === "video" ? <VideoOutCard key={g.id} g={g} now={now} /> : <OutCard key={g.id} g={g} now={now} /> : null))}
     </aside>
